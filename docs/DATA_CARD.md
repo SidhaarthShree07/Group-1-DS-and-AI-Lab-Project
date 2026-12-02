@@ -29,7 +29,17 @@ None of the six unseen tables was inspected to fit thresholds, select checkpoint
 | **Soccer** | Unseen Eval | 1,999 × 10 | 19,990 | 796 | 3.98% | Entity name/stadium typos (597), numeric birthyear/season outliers (199) | BART via TableEG (`test_dataset/`) |
 | **Billionaire** | Unseen Eval | 2,614 × 22 | 57,508 | 5,195 | 9.03% | Pattern/taxonomy swaps (3,049), missing values (1,386), rule breaks (742), other (18) | ZeroED benchmark (`ZeroED/data/`) |
 | **German** | Unseen Eval | 5,000 × 9 | 45,000 | 18,678 | 41.51% | Missing address/region fields (12,087), abbreviations & spelling variants (6,292), rule errors (295) | Clean Me If You Can (`AddressTable`, DE slice, Zenodo / ODbL 1.0) |
-| **Credit** | Downstream Test | 150,000 × 11 | 1,650,000 | 38,936 | 2.36% | Missing values in `MonthlyIncome` & `NumberOfDependents` (33,655), extreme numeric outliers (5,281) | Kaggle *Give Me Some Credit* via TableEG |
+| **Credit** | Downstream Test | 150,000 × 11 | 1,650,000 | 38,936 | 2.36% (all 11 cols) / 2.6% (10 features) | Missing values in `MonthlyIncome` & `NumberOfDependents` (33,655), extreme numeric outliers (5,281) | Kaggle *Give Me Some Credit* via TableEG |
+
+#### M6 Credit 30,000-Row Subsets (Feature-Cell Error Shares Over 10 Cleanable Features)
+Because the binary delinquency label `SeriousDlqin2yrs` is removed before running ContextGuard (so cleaning can never modify labels), Credit cleaning error shares are measured over the `300,000` feature cells (`30,000 rows × 10 features`), with default prevalence locked at `6.6833%` (`2,005 / 30,000`):
+
+| Subset | Role | Feature Error Cells | Feature Error Share | Total Rows | Disjoint from Locked 30k Test? |
+|---|---|---:|---:|---:|---|
+| **`subset1`** (M5 natural) | Primary Credit downstream | 7,808 / 300,000 | **2.6%** (`2.60%`) | 30,000 | Yes |
+| **`subset2`** (M6 replication) | Disjoint natural replication | 7,806 / 300,000 | **2.6%** (`2.60%`) | 30,000 | Yes (also disjoint from `subset1`) |
+| **`stress_5pct`** | Enriched real-error tier 1 | 16,500 / 300,000 | **5.5%** (`5.50%`) | 30,000 | Yes (unique real borrowers) |
+| **`stress_10pct`** | Enriched real-error tier 2 | 31,061 / 300,000 | **10.35%** (`10.35%`) | 30,000 | Yes (all 27,495 error rows in pool) |
 
 ---
 
@@ -49,7 +59,7 @@ Three small demo tables (~195–203 rows each) are bundled with the deployed UI 
 
 - **Raha Normalization (`scripts/prepare_unseen_data.py::normalize_raha`):** Every dirty-vs-clean comparison applies Raha's 3-step canonicalization: (1) unescape HTML entities (`&amp;` $\to$ `&`), (2) collapse whitespace runs (`[\t\n\r ]+` $\to$ single space), and (3) strip leading/trailing whitespace.
 - **Format-Artifact Isolation (`is_format_artifact`):** Numeric representation quirks (e.g., `1.0` vs `1.000000` or `45` vs `45.0`) are separated from genuine errors. On **Credit**, naive string equality flagged `350,404` discrepancies; filtering out **`315,466` floating-point format artifacts** isolated the exact **`38,936` real data errors** matching the Milestone 1 audit.
-- **No Synthetic Errors on Unseen or Stress Subsets:** Both disjoint 30,000-row Credit subsets (`subset1` and `subset2`) and the enriched-error stress subsets (`stress_5pct` and `stress_10pct`) are sampled exclusively from real Credit errors without injecting synthetic noise.
+- **No Synthetic Errors on Unseen or Stress Subsets:** Both disjoint 30,000-row Credit subsets (`subset1` and `subset2`, `2.6%` feature error share) and the enriched-error stress subsets (`stress_5pct` at `5.5%` and `stress_10pct` at `10.35%` feature error share) are sampled exclusively from real Credit errors without injecting synthetic noise, and `SeriousDlqin2yrs` is removed prior to cleaning.
 
 ---
 

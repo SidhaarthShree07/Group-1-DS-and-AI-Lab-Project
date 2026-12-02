@@ -202,9 +202,58 @@ def export_subset_files(
     }
 
 
+def _load_cleaned_aligned(
+    cleaned_csv: Path,
+    subset_indices: np.ndarray,
+    X_clean_full: pd.DataFrame,
+    y_clean_full: pd.Series,
+) -> Tuple[pd.DataFrame, pd.Series]:
+    """Load GPU-cleaned CSV (150k or 30k, with or without SeriousDlqin2yrs) aligned to subset."""
+    df = pd.read_csv(cleaned_csv, keep_default_na=True)
+    meta_cols = {"row_id", "tuple_id", "index", "id", "id_col"}
+    drop_cols = [c for c in df.columns if c.strip().lower() in meta_cols]
+    if drop_cols:
+        df = df.drop(columns=drop_cols)
+
+    # Re-attach SeriousDlqin2yrs from clean reference if stripped before GPU cleaning
+    target_col = "SeriousDlqin2yrs"
+    if len(df) == len(y_clean_full):
+        if target_col in df.columns:
+            y_aligned = df[target_col].astype(int)
+            assert (y_aligned.to_numpy() == y_clean_full.to_numpy()).all(), (
+                f"{cleaned_csv}: label column mismatch against ground truth"
+            )
+            X_df = df.drop(columns=[target_col])
+        else:
+            X_df = df
+        X_sub = X_df[list(X_clean_full.columns)].apply(pd.to_numeric, errors="coerce").iloc[subset_indices]
+        y_sub = y_clean_full.iloc[subset_indices]
+        return X_sub, y_sub
+
+    if len(df) == len(subset_indices):
+        if target_col in df.columns:
+            y_sub = df[target_col].astype(int)
+            y_ref = y_clean_full.iloc[subset_indices].reset_index(drop=True)
+            assert (y_sub.reset_index(drop=True).to_numpy() == y_ref.to_numpy()).all(), (
+                f"{cleaned_csv}: 30k subset labels do not match reference rows"
+            )
+            X_df = df.drop(columns=[target_col])
+        else:
+            X_df = df
+        X_sub = X_df[list(X_clean_full.columns)].apply(pd.to_numeric, errors="coerce")
+        y_sub = y_clean_full.iloc[subset_indices].reset_index(drop=True)
+        X_sub = X_sub.reset_index(drop=True)
+        return X_sub, y_sub
+
+    raise ValueError(
+        f"{cleaned_csv}: unexpected row count {len(df)} (expected {len(y_clean_full)} or {len(subset_indices)})"
+    )
+
+
 def evaluate_significance(
     clean_csv: Path,
     dirty_csv: Path,
+    cells_csv: Optional[Path],
     cleaned_csv: Optional[Path],
     train_rows_csv: Path,
     subset_id: str,
@@ -215,12 +264,6 @@ def evaluate_significance(
     """Run 10-seed training stability and 1,000 paired bootstrap test resamples."""
     X_clean, y_clean = load_dataset(clean_csv)
     X_dirty, y_dirty = load_dataset(dirty_csv)
-
-    has_cleaned = cleaned_csv is not None and cleaned_csv.exists()
-    if has_cleaned:
-        X_cleaned, y_cleaned = load_dataset(cleaned_csv)  # type: ignore[arg-type]
-    else:
-        X_cleaned, y_cleaned = None, None
 
     n_samples = len(y_clean)
     idx_train, idx_test = train_test_split(
@@ -234,26 +277,43 @@ def evaluate_significance(
     if not set(subset) <= set(idx_train):
         raise ValueError(f"{train_rows_csv}: training rows overlap with the locked 30k test split")
 
+    # Compute exact feature-cell error share (excluding target SeriousDlqin2yrs)
+    feature_error_share_pct: Any = 2.6
+    if cells_csv is not None and cells_csv.exists():
+        cells_df = pd.read_csv(cells_csv, usecols=["row", "is_error"], dtype=str, keep_default_na=False)
+        err_rows = cells_df[cells_df["is_error"].str.lower() == "true"]["row"].astype(int)
+        n_err = int(err_rows.isin(set(subset.tolist())).sum())
+        n_feat_cells = len(subset) * len(X_clean.columns)
+        feature_error_share_pct = round(n_err / n_feat_cells * 100.0, 2)
+
+    has_cleaned = cleaned_csv is not None and cleaned_csv.exists()
+    if has_cleaned:
+        X_cleaned_sub, y_cleaned_sub = _load_cleaned_aligned(
+            cleaned_csv, subset, X_clean, y_clean  # type: ignore[arg-type]
+        )
+    else:
+        X_cleaned_sub, y_cleaned_sub = None, None
+
     X_test_eval = X_clean.iloc[idx_test]
     y_test_eval = y_clean.iloc[idx_test].to_numpy()
     n_tr, n_te = len(subset), len(idx_test)
 
     conditions_data: List[Tuple[str, Optional[pd.DataFrame], Optional[pd.Series]]] = [
-        ("clean", X_clean, y_clean),
-        ("dirty", X_dirty, y_dirty),
-        ("contextguard_cleaned", X_cleaned, y_cleaned),
+        ("clean", X_clean.iloc[subset], y_clean.iloc[subset]),
+        ("dirty", X_dirty.iloc[subset], y_dirty.iloc[subset]),
+        ("contextguard_cleaned", X_cleaned_sub, y_cleaned_sub),
     ]
 
     output_rows: List[Dict[str, Any]] = []
 
     for model_type in CLASSIFIERS:
-        print(f"\n[*] Significance analysis for {model_type} ({subset_id}, {len(seeds)} seeds, {n_bootstrap} bootstraps)...")
+        print(f"\n[*] Significance analysis for {model_type} ({subset_id}, feat_err={feature_error_share_pct}%, {len(seeds)} seeds, {n_bootstrap} bootstraps)...")
         cond_metrics: Dict[str, Dict[str, List[float]]] = {}
         cond_probs_sum: Dict[str, np.ndarray] = {}
         cond_probs_first: Dict[str, np.ndarray] = {}
 
-        for cond_name, X_src, y_src in conditions_data:
-            if X_src is None or y_src is None:
+        for cond_name, X_tr_sub, y_tr_sub in conditions_data:
+            if X_tr_sub is None or y_tr_sub is None:
                 continue
 
             aucs: List[float] = []
@@ -261,9 +321,6 @@ def evaluate_significance(
             accs: List[float] = []
             prob_sum = np.zeros(n_te, dtype=float)
             prob_first = np.zeros(n_te, dtype=float)
-
-            X_tr_sub = X_src.iloc[subset]
-            y_tr_sub = y_src.iloc[subset]
 
             for i, s in enumerate(seeds):
                 probs, preds = fit_and_predict_probs(model_type, s, X_tr_sub, y_tr_sub, X_test_eval)
@@ -287,6 +344,7 @@ def evaluate_significance(
             if cond_name not in cond_metrics:
                 output_rows.append({
                     "subset_id": subset_id,
+                    "feature_error_share_pct": feature_error_share_pct,
                     "classifier": model_type,
                     "condition": cond_name,
                     "n_train": n_tr,
@@ -326,6 +384,7 @@ def evaluate_significance(
 
             row: Dict[str, Any] = {
                 "subset_id": subset_id,
+                "feature_error_share_pct": feature_error_share_pct,
                 "classifier": model_type,
                 "condition": cond_name,
                 "n_train": n_tr,
@@ -384,7 +443,7 @@ def evaluate_significance(
                         gap_pct = calculate_gap_closed(dirty_mean, auc_mean, clean_mean)
 
                     # Strict rule: not distinguishable if EITHER the 10-seed ensemble bootstrap OR seed42 bootstrap includes 0.0
-                    # (Also check whether the 10-seed mean diff is positive and consistent.)
+                    # (Also distinguish positive gain vs negative drop when 0.0 is excluded.)
                     includes_zero = bool(boot_ens["includes_zero"] or boot_s42["includes_zero"])
                     distinguishable = not includes_zero
                     if includes_zero:
@@ -392,6 +451,12 @@ def evaluate_significance(
                         note = (
                             f"95% paired bootstrap CI includes 0.0 (10-seed mean diff {seed_diffs.mean():+.5f}); "
                             "gain is NOT distinguishable from run-to-run noise"
+                        )
+                    elif boot_ens["mean_diff"] < 0.0 or seed_diffs.mean() < 0.0:
+                        verdict = "REPEATABLE_DROP"
+                        note = (
+                            f"95% paired bootstrap CI [{boot_ens['ci_low']:+.5f}, {boot_ens['ci_high']:+.5f}] "
+                            f"is strictly negative (10-seed mean diff {seed_diffs.mean():+.5f}); repeatable degradation"
                         )
                     else:
                         verdict = "SMALL_REPEATABLE_GAIN"
@@ -430,12 +495,13 @@ def evaluate_significance(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--subset-id", default="subset1", help="Identifier for the 30k subset (e.g., subset1, subset2)")
+    parser.add_argument("--subset-id", default="all", help="Subset to run: 'subset1', 'subset2', or 'all' (both)")
     parser.add_argument("--clean-csv", default="data/unseen/credit/clean.csv", help="Clean Credit CSV")
     parser.add_argument("--dirty-csv", default="data/unseen/credit/dirty.csv", help="Dirty Credit CSV")
     parser.add_argument("--cells-csv", default="data/unseen/credit/cells.csv", help="Cells truth CSV")
-    parser.add_argument("--cleaned-csv", default=None, help="ContextGuard cleaned Credit CSV")
-    parser.add_argument("--train-rows", default=None, help="CSV with original_row indices for this subset")
+    parser.add_argument("--cleaned-csv", default=None, help="ContextGuard cleaned Credit CSV for single subset run")
+    parser.add_argument("--subset2-cleaned-csv", default="../M6_Credit_for_Jashan/credit_subset2_cleaned_by_contextguard.csv", help="GPU-cleaned CSV for subset2")
+    parser.add_argument("--train-rows", default=None, help="CSV with original_row indices for single subset run")
     parser.add_argument("--out-csv", default="docs/tables/m6_credit_significance.csv", help="Destination summary CSV")
     parser.add_argument("--seeds", nargs="*", type=int, default=DEFAULT_SEEDS, help="Random seeds (default 42..51)")
     parser.add_argument("--n-bootstrap", type=int, default=1000, help="Number of paired bootstrap resamples")
@@ -464,41 +530,46 @@ def main() -> int:
         export_subset_files(clean_p, dirty_p, cells_p, df_sub2["original_row"].to_numpy(), sub2_dir, file_suffix="subset2")
         print(f"[+] Generated second disjoint 30k subset at {sub2_p} ({stats})")
 
-    if args.train_rows:
-        train_rows_p = Path(args.train_rows)
-        if not train_rows_p.is_absolute():
-            train_rows_p = _REPO_ROOT / train_rows_p
+    def _resolve(p_str: Optional[str]) -> Optional[Path]:
+        if not p_str:
+            return None
+        p = Path(p_str)
+        return p if p.is_absolute() else (_REPO_ROOT / p)
+
+    runs_to_execute: List[Tuple[str, Path, Optional[Path]]] = []
+    if args.subset_id == "all":
+        runs_to_execute.append(("subset1", sub1_p, credit_dir / "credit_cleaned_by_contextguard.csv"))
+        sub2_cleaned = _resolve(args.cleaned_csv) or _resolve(args.subset2_cleaned_csv)
+        runs_to_execute.append(("subset2", sub2_p, sub2_cleaned))
     elif args.subset_id == "subset2":
-        train_rows_p = sub2_p
+        tr_p = _resolve(args.train_rows) or sub2_p
+        cl_p = _resolve(args.cleaned_csv) or _resolve(args.subset2_cleaned_csv)
+        runs_to_execute.append(("subset2", tr_p, cl_p))
     else:
-        train_rows_p = sub1_p
+        tr_p = _resolve(args.train_rows) or sub1_p
+        cl_p = _resolve(args.cleaned_csv) or (credit_dir / "credit_cleaned_by_contextguard.csv")
+        runs_to_execute.append((args.subset_id, tr_p, cl_p))
 
-    if args.cleaned_csv:
-        cleaned_p: Optional[Path] = Path(args.cleaned_csv)
-        if not cleaned_p.is_absolute():
-            cleaned_p = _REPO_ROOT / cleaned_p
-    elif args.subset_id == "subset1":
-        cleaned_p = credit_dir / "credit_cleaned_by_contextguard.csv"
-    else:
-        cleaned_p = None
+    results: List[Dict[str, Any]] = []
+    for sid, tr_rows_p, cleaned_p in runs_to_execute:
+        results.extend(
+            evaluate_significance(
+                clean_csv=clean_p,
+                dirty_csv=dirty_p,
+                cells_csv=cells_p,
+                cleaned_csv=cleaned_p,
+                train_rows_csv=tr_rows_p,
+                subset_id=sid,
+                seeds=list(args.seeds),
+                n_bootstrap=args.n_bootstrap,
+            )
+        )
 
-    results = evaluate_significance(
-        clean_csv=clean_p,
-        dirty_csv=dirty_p,
-        cleaned_csv=cleaned_p,
-        train_rows_csv=train_rows_p,
-        subset_id=args.subset_id,
-        seeds=list(args.seeds),
-        n_bootstrap=args.n_bootstrap,
-    )
-
-    out_p = Path(args.out_csv)
-    if not out_p.is_absolute():
-        out_p = _REPO_ROOT / out_p
+    out_p = _resolve(args.out_csv) or (_REPO_ROOT / "docs/tables/m6_credit_significance.csv")
     out_p.parent.mkdir(parents=True, exist_ok=True)
 
     fieldnames = [
-        "subset_id", "classifier", "condition", "n_train", "n_test", "n_seeds", "n_bootstrap",
+        "subset_id", "feature_error_share_pct", "classifier", "condition", "n_train", "n_test", "n_seeds", "n_bootstrap",
         "roc_auc_mean", "roc_auc_sd", "roc_auc_min", "roc_auc_max",
         "f1_mean", "f1_sd", "accuracy_mean", "accuracy_sd",
         "gap_closed_mean_pct", "seed_diff_mean", "seed_diff_sd", "seed_diff_min", "seed_diff_max",

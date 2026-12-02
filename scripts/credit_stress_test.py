@@ -35,6 +35,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.credit_significance import (  # noqa: E402
     CLASSIFIERS,
     DEFAULT_SEEDS,
+    _load_cleaned_aligned,
     export_subset_files,
     get_classifier,
     paired_bootstrap_ci,
@@ -194,13 +195,12 @@ def _fit_predict_condition(
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Train classifier on dirty/simple_reference/cleaned/clean and score clean test split.
 
-    For `dirty` under `hist_gb`, raw NaNs are passed directly so HistGB uses its native
-    missing-value splitting, distinguishing raw dirty data from `simple_reference` (median fill).
-    For `rf` and `logreg` (which cannot ingest NaNs natively), training column medians fill NaNs.
-    For `simple_reference`, empty cells are explicitly imputed with training column medians
-    for ALL three classifiers.
+    For `dirty` and `contextguard_cleaned` under `hist_gb`, raw/remaining NaNs are passed
+    directly so HistGB uses its native missing-value splitting without mixing in column-median
+    imputation (isolated in `simple_reference`). For `rf` and `logreg` (which cannot ingest
+    NaNs natively), training column medians fill NaNs.
     """
-    if condition == "dirty" and model_type == "hist_gb":
+    if condition in ("dirty", "contextguard_cleaned") and model_type == "hist_gb":
         X_tr = X_train_raw
         X_te = X_test_clean
     else:
@@ -242,12 +242,21 @@ def evaluate_stress_subset(
 
     cells_df = pd.read_csv(stress_dir / "cells.csv", dtype=str, keep_default_na=False)
     err_cells = int((cells_df["is_error"].str.lower() == "true").sum())
-    actual_err_pct = round(err_cells / len(cells_df) * 100.0, 4)
+    # Count feature-cell error share over the 10 cleanable feature columns (excluding SeriousDlqin2yrs)
+    n_feature_cells = len(X_sub_clean) * len(X_sub_clean.columns)
+    actual_err_pct = round(err_cells / n_feature_cells * 100.0, 2)
     default_pct = round(float(y_sub_clean.mean()) * 100.0, 4)
 
     has_cleaned = cleaned_csv is not None and cleaned_csv.exists()
     if has_cleaned:
-        X_sub_cleaned, y_sub_cleaned = load_dataset(cleaned_csv)  # type: ignore[arg-type]
+        row_map_csv = stress_dir / "row_map.csv"
+        orig_rows = pd.read_csv(row_map_csv)["original_row"].to_numpy()
+        X_sub_cleaned, y_sub_cleaned = _load_cleaned_aligned(
+            cleaned_csv, orig_rows, X_full_clean, y_full_clean  # type: ignore[arg-type]
+        )
+        assert (y_sub_cleaned.to_numpy() == y_sub_clean.to_numpy()).all(), (
+            f"{cleaned_csv}: aligned labels do not match {stress_dir / 'clean.csv'}"
+        )
     else:
         X_sub_cleaned, y_sub_cleaned = None, None
 
@@ -408,8 +417,8 @@ def main() -> int:
     parser.add_argument("--clean-csv", default="data/unseen/credit/clean.csv", help="Clean full Credit CSV")
     parser.add_argument("--dirty-csv", default="data/unseen/credit/dirty.csv", help="Dirty full Credit CSV")
     parser.add_argument("--cells-csv", default="data/unseen/credit/cells.csv", help="Cells truth Credit CSV")
-    parser.add_argument("--cleaned-5pct-csv", default=None, help="ContextGuard GPU cleaned CSV for 5pct stress subset")
-    parser.add_argument("--cleaned-10pct-csv", default=None, help="ContextGuard GPU cleaned CSV for 10pct stress subset")
+    parser.add_argument("--cleaned-5pct-csv", default="../M6_Credit_for_Jashan/credit_stress_5pct_cleaned_by_contextguard.csv", help="ContextGuard GPU cleaned CSV for 5.5pct stress subset")
+    parser.add_argument("--cleaned-10pct-csv", default="../M6_Credit_for_Jashan/credit_stress_10pct_cleaned_by_contextguard.csv", help="ContextGuard GPU cleaned CSV for 10.35pct stress subset")
     parser.add_argument("--out-csv", default="docs/tables/m6_credit_stress.csv", help="Destination CSV")
     parser.add_argument("--seeds", nargs="*", type=int, default=DEFAULT_SEEDS, help="Random seeds (default 42..51)")
     parser.add_argument("--n-bootstrap", type=int, default=1000, help="Number of paired bootstrap resamples")
@@ -427,14 +436,20 @@ def main() -> int:
     if args.rebuild_subsets or not (s5_dir / "dirty.csv").exists() or not (s10_dir / "dirty.csv").exists():
         build_stress_subsets(clean_p, dirty_p, cells_p, credit_dir)
 
-    cleaned_5_p = Path(args.cleaned_5pct_csv) if args.cleaned_5pct_csv else None
-    cleaned_10_p = Path(args.cleaned_10pct_csv) if args.cleaned_10pct_csv else None
+    def _resolve(p_str: Optional[str]) -> Optional[Path]:
+        if not p_str:
+            return None
+        p = Path(p_str)
+        return p if p.is_absolute() else (_REPO_ROOT / p)
+
+    cleaned_5_p = _resolve(args.cleaned_5pct_csv)
+    cleaned_10_p = _resolve(args.cleaned_10pct_csv)
 
     all_rows: List[Dict[str, Any]] = []
     all_rows.extend(
         evaluate_stress_subset(
             stress_label="stress_5pct",
-            target_rate_label="5%",
+            target_rate_label="5.5%",
             stress_dir=s5_dir,
             clean_full_csv=clean_p,
             cleaned_csv=cleaned_5_p,
@@ -445,7 +460,7 @@ def main() -> int:
     all_rows.extend(
         evaluate_stress_subset(
             stress_label="stress_10pct",
-            target_rate_label="~10%",
+            target_rate_label="10.35%",
             stress_dir=s10_dir,
             clean_full_csv=clean_p,
             cleaned_csv=cleaned_10_p,
