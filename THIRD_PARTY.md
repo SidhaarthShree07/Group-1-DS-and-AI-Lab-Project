@@ -14,10 +14,10 @@
 
 ## Web Demo Tables (`app/web/public/demo/`)
 
-Three compact demo tables (~195–203 rows each) are tracked in `app/web/public/demo/` so the deployed web app can run live cleaning demos without distributing full raw datasets. All three have been audited for PII (zero emails, phone numbers, SSNs, or private residential addresses).
+Three compact demo tables (~195–203 rows each) are tracked in `app/web/public/demo/` so the deployed web app can run live cleaning demos without distributing full raw datasets. All three tables contain public figures' names, no private data (zero emails, phone numbers, SSNs, or private residential addresses).
 
-| Demo File | Source Dataset & Origin | Rows × Cols | Real Error Cells | Rule File | Licence | PII Audit |
+| Demo File | Source Dataset & Origin | Rows × Cols | Real Error Cells | Rule File | Licence | Privacy Audit |
 |---|---|---:|---:|---|---|---|
-| `beers_demo.csv` | Raha Craft Beers (`github.com/BigDaMa/raha`, `datasets/beers/dirty.csv`) | 199 × 10 | 386 (19.40%) | `beers.yaml` (6 columns, 2 relations) | Apache-2.0 | Pass (public brewery & product data only) |
-| `soccer_demo.csv` | TableEG Soccer (`github.com/viviancircle/TableEG`, unseen benchmark) | 203 × 10 | 154 (7.59%) | None (unseen) | Benchmark release (team licence review 28 Oct 2026) | Pass (public club/stadium/season benchmark records; no private PII) |
-| `billionaire_demo.csv` | ZeroED Billionaire (`github.com/ZJU-DataVIP-Lab/ZeroED`, unseen benchmark) | 195 × 22 | 560 (13.05%) | None (unseen) | Benchmark release (team licence review 28 Oct 2026) | Pass (public Forbes corporate/taxonomy records; no private PII) |
+| `beers_demo.csv` | Raha Craft Beers (`github.com/BigDaMa/raha`, `datasets/beers/dirty.csv`) | 199 × 10 | 386 (19.40%) | `beers.yaml` (6 columns, 2 relations) | Apache-2.0 | Public brewery & product data only; no private data |
+| `soccer_demo.csv` | TableEG Soccer (`github.com/viviancircle/TableEG`, unseen benchmark) | 203 × 10 | 154 (7.59%) | None (unseen) | Generated with Llama 3.1, see its licence (team licence review 28 Oct 2026) | Public club/stadium/season figures; no private data |
+| `billionaire_demo.csv` | ZeroED Billionaire (`github.com/ZJU-DataVIP-Lab/ZeroED`, unseen benchmark) | 195 × 22 | 560 (13.05%) | None (unseen) | Benchmark release (team licence review 28 Oct 2026) | Public figures' names, no private data |

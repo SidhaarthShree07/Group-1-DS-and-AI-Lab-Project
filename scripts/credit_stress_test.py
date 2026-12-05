@@ -37,6 +37,7 @@ from scripts.credit_significance import (  # noqa: E402
     DEFAULT_SEEDS,
     _load_cleaned_aligned,
     export_subset_files,
+    fit_and_predict_probs,
     get_classifier,
     paired_bootstrap_ci,
 )
@@ -385,7 +386,10 @@ def evaluate_stress_subset(
                     note = f"Clean oracle ceiling at {actual_err_pct:.2f}% error tier"
                 elif cond_name == "simple_reference":
                     gap_pct = "N/A" if headroom <= 1e-6 or model_type == "logreg" else calculate_gap_closed(dirty_mean, auc_mean, clean_mean)
-                    note = "Simple baseline: empty cells filled with training column median (outliers untouched)"
+                    if model_type in ("rf", "logreg"):
+                        note = "Identical to dirty because sklearn requires median imputation in both (outliers untouched)"
+                    else:
+                        note = "Simple baseline: empty cells filled with training column median (outliers untouched)"
                 else:
                     gap_pct = "N/A" if headroom <= 1e-6 or model_type == "logreg" else calculate_gap_closed(dirty_mean, auc_mean, clean_mean)
                     note = f"ContextGuard output compared against dirty and simple median imputation"
@@ -412,6 +416,194 @@ def evaluate_stress_subset(
     return rows_out
 
 
+def compute_cross_tier_trend_bootstrap(
+    clean_full_csv: Path,
+    dirty_full_csv: Path,
+    subset1_rows_csv: Path,
+    subset1_cleaned_csv: Path,
+    subset2_rows_csv: Path,
+    subset2_cleaned_csv: Optional[Path],
+    stress5_dir: Path,
+    stress5_cleaned_csv: Optional[Path],
+    stress10_dir: Path,
+    stress10_cleaned_csv: Optional[Path],
+    out_csv: Path,
+    seeds: List[int] = DEFAULT_SEEDS,
+    n_bootstrap: int = 1000,
+    split_seed: int = 42,
+) -> List[Dict[str, Any]]:
+    """Run a 1,000-iteration paired bootstrap across all three error-share tiers (2.6%, 5.5%, 10.35%).
+
+    Every tier is scored on the identical 30,000-row clean test split in each bootstrap iteration.
+    Computes both:
+      - High-vs-natural gain difference: gain@10.35% - gain@2.6% (for both subset1 and subset2 anchors)
+      - OLS linear trend slope across x = [2.6, 5.5, 10.35] (ROC-AUC gain change per +1% error share)
+    with 95% confidence intervals (2.5th and 97.5th bootstrap percentiles).
+    """
+    X_full_clean, y_full_clean = load_dataset(clean_full_csv)
+    X_full_dirty, y_full_dirty = load_dataset(dirty_full_csv)
+    _, idx_test = train_test_split(
+        np.arange(len(y_full_clean)),
+        test_size=0.2,
+        random_state=split_seed,
+        stratify=y_full_clean,
+    )
+    X_test_eval = X_full_clean.iloc[idx_test]
+    y_test_eval = y_full_clean.iloc[idx_test].to_numpy()
+    n_te = len(y_test_eval)
+
+    # Helper to gather 10-seed ensemble probabilities per tier
+    def _collect_tier_probs(
+        X_tr_dirty: pd.DataFrame,
+        y_tr_dirty: pd.Series,
+        X_tr_cg: pd.DataFrame,
+        y_tr_cg: pd.Series,
+        use_stress_mode: bool,
+    ) -> Dict[str, Dict[str, np.ndarray]]:
+        probs_by_clf: Dict[str, Dict[str, np.ndarray]] = {}
+        for m_type in CLASSIFIERS:
+            p_dirty_acc = np.zeros(n_te, dtype=float)
+            p_cg_acc = np.zeros(n_te, dtype=float)
+            for s in seeds:
+                if use_stress_mode:
+                    pd_s, _ = _fit_predict_condition(m_type, "dirty", s, X_tr_dirty, y_tr_dirty, X_test_eval)
+                    pc_s, _ = _fit_predict_condition(m_type, "contextguard_cleaned", s, X_tr_cg, y_tr_cg, X_test_eval)
+                else:
+                    pd_s, _ = fit_and_predict_probs(m_type, s, X_tr_dirty, y_tr_dirty, X_test_eval)
+                    pc_s, _ = fit_and_predict_probs(m_type, s, X_tr_cg, y_tr_cg, X_test_eval)
+                p_dirty_acc += pd_s
+                p_cg_acc += pc_s
+            probs_by_clf[m_type] = {
+                "dirty": p_dirty_acc / len(seeds),
+                "cleaned": p_cg_acc / len(seeds),
+            }
+        return probs_by_clf
+
+    print("\n[*] Collecting 10-seed ensemble test probabilities across error tiers (2.6%, 5.5%, 10.35%)...")
+
+    # Tier 2.6% (subset1 & subset2)
+    s1_orig = np.sort(pd.read_csv(subset1_rows_csv)["original_row"].to_numpy())
+    X_s1_cg, y_s1_cg = _load_cleaned_aligned(subset1_cleaned_csv, s1_orig, X_full_clean, y_full_clean)
+    probs_s1 = _collect_tier_probs(
+        X_full_dirty.iloc[s1_orig], y_full_dirty.iloc[s1_orig], X_s1_cg, y_s1_cg, use_stress_mode=False
+    )
+
+    natural_anchors: List[Tuple[str, Dict[str, Dict[str, np.ndarray]]]] = [("subset1", probs_s1)]
+    if subset2_cleaned_csv is not None and subset2_cleaned_csv.exists() and subset2_rows_csv.exists():
+        s2_orig = np.sort(pd.read_csv(subset2_rows_csv)["original_row"].to_numpy())
+        X_s2_cg, y_s2_cg = _load_cleaned_aligned(subset2_cleaned_csv, s2_orig, X_full_clean, y_full_clean)
+        probs_s2 = _collect_tier_probs(
+            X_full_dirty.iloc[s2_orig], y_full_dirty.iloc[s2_orig], X_s2_cg, y_s2_cg, use_stress_mode=False
+        )
+        natural_anchors.append(("subset2", probs_s2))
+
+    # Tier 5.5%
+    assert stress5_cleaned_csv is not None and stress5_cleaned_csv.exists(), "Missing 5.5% cleaned CSV"
+    X_5d, y_5d = load_dataset(stress5_dir / "dirty.csv")
+    orig_5 = pd.read_csv(stress5_dir / "row_map.csv")["original_row"].to_numpy()
+    X_5cg, y_5cg = _load_cleaned_aligned(stress5_cleaned_csv, orig_5, X_full_clean, y_full_clean)
+    probs_5 = _collect_tier_probs(X_5d, y_5d, X_5cg, y_5cg, use_stress_mode=True)
+
+    # Tier 10.35%
+    assert stress10_cleaned_csv is not None and stress10_cleaned_csv.exists(), "Missing 10.35% cleaned CSV"
+    X_10d, y_10d = load_dataset(stress10_dir / "dirty.csv")
+    orig_10 = pd.read_csv(stress10_dir / "row_map.csv")["original_row"].to_numpy()
+    X_10cg, y_10cg = _load_cleaned_aligned(stress10_cleaned_csv, orig_10, X_full_clean, y_full_clean)
+    probs_10 = _collect_tier_probs(X_10d, y_10d, X_10cg, y_10cg, use_stress_mode=True)
+
+    # Pre-draw identical 1,000 paired bootstrap test index samples
+    rng = np.random.default_rng(split_seed)
+    boot_indices = [rng.integers(0, n_te, size=n_te) for _ in range(n_bootstrap)]
+
+    x_rates = np.array([2.6, 5.5, 10.35], dtype=float)
+    x_centered = x_rates - x_rates.mean()
+    x_denom = float(np.sum(x_centered ** 2))
+
+    rows_out: List[Dict[str, Any]] = []
+    for anchor_name, probs_nat in natural_anchors:
+        for m_type in CLASSIFIERS:
+            g_nat = np.empty(n_bootstrap, dtype=float)
+            g_5 = np.empty(n_bootstrap, dtype=float)
+            g_10 = np.empty(n_bootstrap, dtype=float)
+
+            pn_d, pn_c = probs_nat[m_type]["dirty"], probs_nat[m_type]["cleaned"]
+            p5_d, p5_c = probs_5[m_type]["dirty"], probs_5[m_type]["cleaned"]
+            p10_d, p10_c = probs_10[m_type]["dirty"], probs_10[m_type]["cleaned"]
+
+            # Full-test-set point estimates of ensemble gains
+            pt_g_nat = float(roc_auc_score(y_test_eval, pn_c) - roc_auc_score(y_test_eval, pn_d))
+            pt_g_5 = float(roc_auc_score(y_test_eval, p5_c) - roc_auc_score(y_test_eval, p5_d))
+            pt_g_10 = float(roc_auc_score(y_test_eval, p10_c) - roc_auc_score(y_test_eval, p10_d))
+
+            for i, b_idx in enumerate(boot_indices):
+                yb = y_test_eval[b_idx]
+                g_nat[i] = roc_auc_score(yb, pn_c[b_idx]) - roc_auc_score(yb, pn_d[b_idx])
+                g_5[i] = roc_auc_score(yb, p5_c[b_idx]) - roc_auc_score(yb, p5_d[b_idx])
+                g_10[i] = roc_auc_score(yb, p10_c[b_idx]) - roc_auc_score(yb, p10_d[b_idx])
+
+            diff_10_vs_nat = g_10 - g_nat
+            diff_lo, diff_hi = np.percentile(diff_10_vs_nat, [2.5, 97.5])
+            diff_incl_zero = bool(diff_lo <= 0.0 <= diff_hi)
+
+            # OLS slope per iteration across [2.6, 5.5, 10.35]
+            y_mat = np.vstack([g_nat, g_5, g_10])  # shape (3, n_bootstrap)
+            y_centered = y_mat - y_mat.mean(axis=0, keepdims=True)
+            slopes = np.sum(x_centered[:, None] * y_centered, axis=0) / x_denom
+            slope_lo, slope_hi = np.percentile(slopes, [2.5, 97.5])
+            slope_incl_zero = bool(slope_lo <= 0.0 <= slope_hi)
+
+            if m_type == "logreg":
+                note = "Sensitivity check (linear LogReg is dominated by sentinel 98->0 repairs in NumberOfTime60-89DaysPastDueNotWorse)"
+            elif not slope_incl_zero and not diff_incl_zero:
+                note = "Statistically positive trend across error-share tiers (both 10.35%-vs-2.6% diff and OLS slope exclude 0)"
+            elif not slope_incl_zero:
+                note = "Positive OLS slope across (2.6%, 5.5%, 10.35%) excludes 0; 10.35%-vs-2.6% pairwise diff CI includes 0"
+            else:
+                note = "Cross-tier trend CI includes 0 (not distinguishable from zero trend across tiers)"
+
+            row = {
+                "natural_anchor": anchor_name,
+                "classifier": m_type,
+                "n_test": n_te,
+                "n_seeds": len(seeds),
+                "n_bootstrap": n_bootstrap,
+                "gain_2_6pct": round(pt_g_nat, 5),
+                "gain_5_5pct": round(pt_g_5, 5),
+                "gain_10_35pct": round(pt_g_10, 5),
+                "diff_10_35_vs_2_6_mean": round(float(diff_10_vs_nat.mean()), 5),
+                "diff_10_35_vs_2_6_ci_low": round(float(diff_lo), 5),
+                "diff_10_35_vs_2_6_ci_high": round(float(diff_hi), 5),
+                "diff_includes_zero": diff_incl_zero,
+                "slope_per_1pct_mean": round(float(slopes.mean()), 6),
+                "slope_per_1pct_ci_low": round(float(slope_lo), 6),
+                "slope_per_1pct_ci_high": round(float(slope_hi), 6),
+                "slope_includes_zero": slope_incl_zero,
+                "notes": note,
+            }
+            print(
+                f"  [{anchor_name:7s} | {m_type:7s}] diff(10.35-2.6)={row['diff_10_35_vs_2_6_mean']:+.5f} "
+                f"CI=[{row['diff_10_35_vs_2_6_ci_low']:+.5f}, {row['diff_10_35_vs_2_6_ci_high']:+.5f}] "
+                f"| slope/1%={row['slope_per_1pct_mean']:+.6f} "
+                f"CI=[{row['slope_per_1pct_ci_low']:+.6f}, {row['slope_per_1pct_ci_high']:+.6f}]"
+            )
+            rows_out.append(row)
+
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = [
+        "natural_anchor", "classifier", "n_test", "n_seeds", "n_bootstrap",
+        "gain_2_6pct", "gain_5_5pct", "gain_10_35pct",
+        "diff_10_35_vs_2_6_mean", "diff_10_35_vs_2_6_ci_low", "diff_10_35_vs_2_6_ci_high", "diff_includes_zero",
+        "slope_per_1pct_mean", "slope_per_1pct_ci_low", "slope_per_1pct_ci_high", "slope_includes_zero",
+        "notes",
+    ]
+    with open(out_csv, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows_out)
+    print(f"\n[+] Saved cross-tier trend bootstrap table to {out_csv}")
+    return rows_out
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clean-csv", default="data/unseen/credit/clean.csv", help="Clean full Credit CSV")
@@ -419,10 +611,14 @@ def main() -> int:
     parser.add_argument("--cells-csv", default="data/unseen/credit/cells.csv", help="Cells truth Credit CSV")
     parser.add_argument("--cleaned-5pct-csv", default="../M6_Credit_for_Jashan/credit_stress_5pct_cleaned_by_contextguard.csv", help="ContextGuard GPU cleaned CSV for 5.5pct stress subset")
     parser.add_argument("--cleaned-10pct-csv", default="../M6_Credit_for_Jashan/credit_stress_10pct_cleaned_by_contextguard.csv", help="ContextGuard GPU cleaned CSV for 10.35pct stress subset")
-    parser.add_argument("--out-csv", default="docs/tables/m6_credit_stress.csv", help="Destination CSV")
+    parser.add_argument("--subset1-cleaned-csv", default="data/unseen/credit/credit_cleaned_by_contextguard.csv", help="ContextGuard cleaned CSV for subset1 (2.6%)")
+    parser.add_argument("--subset2-cleaned-csv", default="../M6_Credit_for_Jashan/credit_subset2_cleaned_by_contextguard.csv", help="ContextGuard cleaned CSV for subset2 (2.6%)")
+    parser.add_argument("--out-csv", default="docs/tables/m6_credit_stress.csv", help="Destination stress summary CSV")
+    parser.add_argument("--trend-csv", default="docs/tables/m6_credit_trend_bootstrap.csv", help="Destination cross-tier trend bootstrap CSV")
     parser.add_argument("--seeds", nargs="*", type=int, default=DEFAULT_SEEDS, help="Random seeds (default 42..51)")
     parser.add_argument("--n-bootstrap", type=int, default=1000, help="Number of paired bootstrap resamples")
     parser.add_argument("--rebuild-subsets", action="store_true", help="Force regeneration of stress subsets")
+    parser.add_argument("--trend-only", action="store_true", help="Compute cross-tier trend bootstrap without rewriting m6_credit_stress.csv")
     args = parser.parse_args()
 
     credit_dir = _REPO_ROOT / "data/unseen/credit"
@@ -444,51 +640,71 @@ def main() -> int:
 
     cleaned_5_p = _resolve(args.cleaned_5pct_csv)
     cleaned_10_p = _resolve(args.cleaned_10pct_csv)
+    cleaned_s1_p = _resolve(args.subset1_cleaned_csv)
+    cleaned_s2_p = _resolve(args.subset2_cleaned_csv)
 
-    all_rows: List[Dict[str, Any]] = []
-    all_rows.extend(
-        evaluate_stress_subset(
-            stress_label="stress_5pct",
-            target_rate_label="5.5%",
-            stress_dir=s5_dir,
+    if not args.trend_only:
+        all_rows: List[Dict[str, Any]] = []
+        all_rows.extend(
+            evaluate_stress_subset(
+                stress_label="stress_5pct",
+                target_rate_label="5.5%",
+                stress_dir=s5_dir,
+                clean_full_csv=clean_p,
+                cleaned_csv=cleaned_5_p,
+                seeds=list(args.seeds),
+                n_bootstrap=args.n_bootstrap,
+            )
+        )
+        all_rows.extend(
+            evaluate_stress_subset(
+                stress_label="stress_10pct",
+                target_rate_label="10.35%",
+                stress_dir=s10_dir,
+                clean_full_csv=clean_p,
+                cleaned_csv=cleaned_10_p,
+                seeds=list(args.seeds),
+                n_bootstrap=args.n_bootstrap,
+            )
+        )
+
+        out_p = _resolve(args.out_csv) or (_REPO_ROOT / "docs/tables/m6_credit_stress.csv")
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+
+        fieldnames = [
+            "stress_tier", "target_error_rate", "actual_error_rate_pct", "default_rate_pct",
+            "classifier", "condition", "n_train", "n_test", "n_seeds", "n_bootstrap",
+            "roc_auc_mean", "roc_auc_sd", "roc_auc_min", "roc_auc_max",
+            "f1_mean", "accuracy_mean", "gap_closed_vs_dirty_pct",
+            "diff_vs_dirty_mean", "boot_vs_dirty_ci_low", "boot_vs_dirty_ci_high",
+            "diff_vs_median_ref", "boot_vs_ref_ci_low", "boot_vs_ref_ci_high",
+            "includes_zero_vs_dirty", "includes_zero_vs_ref", "notes",
+        ]
+        with open(out_p, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(all_rows)
+
+        print(f"\n[+] Saved Credit stress test table to {out_p}")
+
+    trend_p = _resolve(args.trend_csv) or (_REPO_ROOT / "docs/tables/m6_credit_trend_bootstrap.csv")
+    if cleaned_5_p and cleaned_5_p.exists() and cleaned_10_p and cleaned_10_p.exists() and cleaned_s1_p and cleaned_s1_p.exists():
+        compute_cross_tier_trend_bootstrap(
             clean_full_csv=clean_p,
-            cleaned_csv=cleaned_5_p,
+            dirty_full_csv=dirty_p,
+            subset1_rows_csv=credit_dir / "credit_subset_rows.csv",
+            subset1_cleaned_csv=cleaned_s1_p,
+            subset2_rows_csv=credit_dir / "credit_subset2_rows.csv",
+            subset2_cleaned_csv=cleaned_s2_p,
+            stress5_dir=s5_dir,
+            stress5_cleaned_csv=cleaned_5_p,
+            stress10_dir=s10_dir,
+            stress10_cleaned_csv=cleaned_10_p,
+            out_csv=trend_p,
             seeds=list(args.seeds),
             n_bootstrap=args.n_bootstrap,
         )
-    )
-    all_rows.extend(
-        evaluate_stress_subset(
-            stress_label="stress_10pct",
-            target_rate_label="10.35%",
-            stress_dir=s10_dir,
-            clean_full_csv=clean_p,
-            cleaned_csv=cleaned_10_p,
-            seeds=list(args.seeds),
-            n_bootstrap=args.n_bootstrap,
-        )
-    )
 
-    out_p = Path(args.out_csv)
-    if not out_p.is_absolute():
-        out_p = _REPO_ROOT / out_p
-    out_p.parent.mkdir(parents=True, exist_ok=True)
-
-    fieldnames = [
-        "stress_tier", "target_error_rate", "actual_error_rate_pct", "default_rate_pct",
-        "classifier", "condition", "n_train", "n_test", "n_seeds", "n_bootstrap",
-        "roc_auc_mean", "roc_auc_sd", "roc_auc_min", "roc_auc_max",
-        "f1_mean", "accuracy_mean", "gap_closed_vs_dirty_pct",
-        "diff_vs_dirty_mean", "boot_vs_dirty_ci_low", "boot_vs_dirty_ci_high",
-        "diff_vs_median_ref", "boot_vs_ref_ci_low", "boot_vs_ref_ci_high",
-        "includes_zero_vs_dirty", "includes_zero_vs_ref", "notes",
-    ]
-    with open(out_p, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(all_rows)
-
-    print(f"\n[+] Saved Credit stress test table to {out_p}")
     return 0
 
 

@@ -9,8 +9,9 @@ Verifies:
      5.5% and 10.35% enriched feature-error tiers, locked ~6.68% default rate, all 4 conditions
      completed (zero PENDING_GPU_RUN placeholders remaining).
   3. Curated web demo CSVs + validation rules in app/web/public/demo/ (parse cleanly via
-     upload_checks.read_table, zero private PII, beers.yaml loads cleanly with RepairValidator).
-  4. Documentation, exact numeric table consistency, and privacy hygiene.
+     upload_checks.read_table, public figures' names and no private data, beers.yaml loads cleanly with RepairValidator).
+  4. Cross-tier paired bootstrap summary (docs/tables/m6_credit_trend_bootstrap.csv).
+  5. Documentation, exact numeric table consistency, and privacy hygiene.
 """
 from __future__ import annotations
 
@@ -100,6 +101,39 @@ def test_m6_credit_stress_table():
         assert 6.5 <= def_rate <= 6.9, f"{tier}: default rate drifted to {def_rate}"
 
 
+def test_m6_credit_trend_bootstrap():
+    """Verify cross-tier 1,000-resample paired bootstrap table and valid CIs."""
+    csv_path = _REPO_ROOT / "docs/tables/m6_credit_trend_bootstrap.csv"
+    assert csv_path.exists(), f"Missing {csv_path}"
+
+    df = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
+    assert len(df) == 6, f"Expected 6 rows (2 natural anchors x 3 classifiers), got {len(df)}"
+    assert set(df["natural_anchor"]) == {"subset1", "subset2"}
+    assert set(df["classifier"]) == {"hist_gb", "rf", "logreg"}
+    assert (df["n_test"] == "30000").all()
+    assert (df["n_seeds"] == "10").all()
+    assert (df["n_bootstrap"] == "1000").all()
+
+    for _, row in df.iterrows():
+        d_low = float(row["diff_10_35_vs_2_6_ci_low"])
+        d_mean = float(row["diff_10_35_vs_2_6_mean"])
+        d_high = float(row["diff_10_35_vs_2_6_ci_high"])
+        assert d_low <= d_mean <= d_high
+
+        s_low = float(row["slope_per_1pct_ci_low"])
+        s_mean = float(row["slope_per_1pct_mean"])
+        s_high = float(row["slope_per_1pct_ci_high"])
+        assert s_low <= s_mean <= s_high
+
+    s2_hgb = df[(df["natural_anchor"] == "subset2") & (df["classifier"] == "hist_gb")].iloc[0]
+    assert s2_hgb["diff_includes_zero"] == "False"
+    assert s2_hgb["slope_includes_zero"] == "False"
+
+    s1_rf = df[(df["natural_anchor"] == "subset1") & (df["classifier"] == "rf")].iloc[0]
+    assert s1_rf["diff_includes_zero"] == "False"
+    assert s1_rf["slope_includes_zero"] == "False"
+
+
 def test_m6_demo_tables_and_rules():
     """Verify curated demo CSVs parse via read_table, contain ~150-250 rows, and validate cleanly."""
     demo_dir = _REPO_ROOT / "app/web/public/demo"
@@ -146,12 +180,43 @@ def test_m6_docs_and_privacy_hygiene():
         assert "/Users/" not in text, f"Local path leaked in {doc}"
         assert "@gmail.com" not in text.lower(), f"Personal email leaked in {doc}"
 
-    # Verify key numbers in jashan.md match m6_credit_significance.csv & m6_credit_stress.csv
+    # Verify key numbers in jashan.md match m6_credit_significance.csv, m6_credit_stress.csv & m6_credit_trend_bootstrap.csv
     draft_text = (_REPO_ROOT / "docs/milestones/M6/drafts/jashan.md").read_text(encoding="utf-8")
+    worklog_text = (_REPO_ROOT / "docs/milestones/M6/Milestone6_Worklog_Jashan.md").read_text(encoding="utf-8")
+    user_guide_text = (_REPO_ROOT / "docs/USER_GUIDE.md").read_text(encoding="utf-8")
+    third_party_text = (_REPO_ROOT / "THIRD_PARTY.md").read_text(encoding="utf-8")
+    data_card_text = (_REPO_ROOT / "docs/DATA_CARD.md").read_text(encoding="utf-8")
+
     sig_df = pd.read_csv(_REPO_ROOT / "docs/tables/m6_credit_significance.csv", dtype=str)
     stress_df = pd.read_csv(_REPO_ROOT / "docs/tables/m6_credit_stress.csv", dtype=str)
+    trend_df = pd.read_csv(_REPO_ROOT / "docs/tables/m6_credit_trend_bootstrap.csv", dtype=str)
 
     s2_hgb = sig_df[(sig_df["subset_id"] == "subset2") & (sig_df["classifier"] == "hist_gb") & (sig_df["condition"] == "contextguard_cleaned")].iloc[0]
     assert s2_hgb["roc_auc_mean"] in draft_text
     st10_rf = stress_df[(stress_df["stress_tier"] == "stress_10pct") & (stress_df["classifier"] == "rf") & (stress_df["condition"] == "contextguard_cleaned")].iloc[0]
     assert st10_rf["roc_auc_mean"] in draft_text
+
+    tr_s2_hgb = trend_df[(trend_df["natural_anchor"] == "subset2") & (trend_df["classifier"] == "hist_gb")].iloc[0]
+    assert f"{float(tr_s2_hgb['slope_per_1pct_mean']):+.6f}" in draft_text
+
+    # Verify M6 review fixes across docs
+    assert "Safe mode" in user_guide_text
+    assert "Review only" not in user_guide_text
+    assert "Review only" not in data_card_text
+    assert "$" not in user_guide_text
+    assert "$" not in data_card_text
+
+    assert "public figures' names, no private data" in third_party_text
+    assert "generated with llama 3.1, see its licence" in third_party_text.lower()
+    assert "generated with llama 3.1, see its licence" in data_card_text.lower()
+
+    assert "Gain over dirty by error share" in draft_text
+    assert "the benefit appears only when errors are dense, and is within noise at natural rates" in draft_text
+
+    for cleaned_doc in (third_party_text, data_card_text, draft_text, worklog_text):
+        lowered = cleaned_doc.lower()
+        assert "zero-pii" not in lowered
+        assert "zero pii" not in lowered
+        assert "zero private pii" not in lowered
+        assert "repairs non-missing numeric outliers" not in lowered
+        assert "because numeric outliers are repaired" not in lowered

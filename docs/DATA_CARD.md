@@ -50,14 +50,14 @@ Three small demo tables (~195–203 rows each) are bundled with the deployed UI 
 | Demo CSV | Rows × Cols | Real Error Cells | Error Rate | Accompanying Rule File | Repair States Demonstrated | Licence |
 |---|---:|---:|---:|---|---|---|
 | `beers_demo.csv` | 199 × 10 | 386 | 19.40% | `beers.yaml` (6 column rules, 2 relations) | **`verified`**, `needs review` | Apache-2.0 |
-| `soccer_demo.csv` | 203 × 10 | 154 | 7.59% | None (unseen) | **`not verified`**, `needs review` | TableEG benchmark |
+| `soccer_demo.csv` | 203 × 10 | 154 | 7.59% | None (unseen) | **`not verified`**, `needs review` | Generated with Llama 3.1, see its licence |
 | `billionaire_demo.csv` | 195 × 22 | 560 | 13.05% | None (unseen) | **`not verified`**, `needs review` | ZeroED benchmark |
 
 ---
 
 ## 4. Ground-Truth Construction & Format-Artifact Filtering
 
-- **Raha Normalization (`scripts/prepare_unseen_data.py::normalize_raha`):** Every dirty-vs-clean comparison applies Raha's 3-step canonicalization: (1) unescape HTML entities (`&amp;` $\to$ `&`), (2) collapse whitespace runs (`[\t\n\r ]+` $\to$ single space), and (3) strip leading/trailing whitespace.
+- **Raha Normalization (`scripts/prepare_unseen_data.py::normalize_raha`):** Every dirty-vs-clean comparison applies Raha's 3-step canonicalization: (1) unescape HTML entities (`&amp;` -> `&`), (2) collapse whitespace runs (`[\t\n\r ]+` -> single space), and (3) strip leading/trailing whitespace.
 - **Format-Artifact Isolation (`is_format_artifact`):** Numeric representation quirks (e.g., `1.0` vs `1.000000` or `45` vs `45.0`) are separated from genuine errors. On **Credit**, naive string equality flagged `350,404` discrepancies; filtering out **`315,466` floating-point format artifacts** isolated the exact **`38,936` real data errors** matching the Milestone 1 audit.
 - **No Synthetic Errors on Unseen or Stress Subsets:** Both disjoint 30,000-row Credit subsets (`subset1` and `subset2`, `2.6%` feature error share) and the enriched-error stress subsets (`stress_5pct` at `5.5%` and `stress_10pct` at `10.35%` feature error share) are sampled exclusively from real Credit errors without injecting synthetic noise, and `SeriousDlqin2yrs` is removed prior to cleaning.
 
@@ -65,15 +65,15 @@ Three small demo tables (~195–203 rows each) are bundled with the deployed UI 
 
 ## 5. Privacy, Licensing & Ethical Safeguards
 
-- **Raw Datasets Git-Ignored:** Large external benchmarks (`data/raw/`, `data/processed/`, `data/unseen/`) remain git-ignored and are never redistributed in source control. Only the three non-PII demo CSVs (~195–203 rows) are committed under `app/web/public/demo/`.
-- **Zero Private PII in Demo Tables:** Demo CSVs were explicitly chosen to exclude residential street addresses (`German`), phone numbers (`Hospital`, `Restaurant`), and personal consumer credit profiles (`Credit`). `beers_demo.csv` contains brewery product data, `soccer_demo.csv` contains club/stadium benchmark data, and `billionaire_demo.csv` contains public Forbes corporate taxonomy records.
+- **Raw Datasets Git-Ignored:** Large external benchmarks (`data/raw/`, `data/processed/`, `data/unseen/`) remain git-ignored and are never redistributed in source control. Only the three small demo CSVs (~195–203 rows) are committed under `app/web/public/demo/`.
+- **Public Figures' Names, No Private Data in Demo Tables:** Demo CSVs were explicitly chosen to exclude residential street addresses (`German`), phone numbers (`Hospital`, `Restaurant`), and personal consumer credit profiles (`Credit`). `beers_demo.csv` contains public brewery/product data, `soccer_demo.csv` contains public club/stadium figures (generated with Llama 3.1, see its licence), and `billionaire_demo.csv` contains public figures' names, no private data.
 - **ODbL 1.0 Isolation:** Derived artifacts from the German address slice remain strictly test-only under ODbL 1.0 with attribution to OpenStreetMap contributors (`THIRD_PARTY.md`).
 
 ---
 
 ## 6. Known Limitations & Edge Cases
 
-1. **Ultra-Low Error Rates (`Restaurant` at 0.48%):** When less than 1% of cells are corrupted, even a low false-positive rate (a few hundred candidate flags across 132,077 cells) outnumbers true errors and collapses automatic precision (`0.009`). Ultra-low-error tables must use **Review only** mode.
+1. **Ultra-Low Error Rates (`Restaurant` at 0.48%):** When less than 1% of cells are corrupted, even a low false-positive rate (a few hundred candidate flags across 132,077 cells) outnumbers true errors and collapses automatic precision (`0.009`). Ultra-low-error tables must use **Safe mode**.
 2. **Valid-Looking Category Swaps (`Marketing` at 21.30%):** ~90% of Marketing's 26,815 errors are valid demographic category values placed in the wrong row (e.g., valid age bracket swapped with another valid bracket). Because single-column statistics and pattern detectors look normal, no unsupervised detector flags them (recall bounded near ~10–13%).
 3. **Missing-Value Dominance (`Credit` at 2.36%):** **86.4% (`33,655` of `38,936`)** of Credit errors are empty cells (`MonthlyIncome`, `NumberOfDependents`). Modern tree ensembles (`HistGradientBoosting`) handle missingness natively or via simple column-median imputation, leaving small dirty-to-clean headroom (~0.004 ROC-AUC) at the natural 2.36% error rate.
 4. **Ambiguity of Empty Cells Across Benchmarks:** Some benchmarks label blanks as legitimate values (`Hospital` validation has 966 valid blanks vs 359 error blanks), whereas others (`Credit`, `Marketing`, `German`) treat missing entries as errors. Users must confirm missing-value policy during review.
