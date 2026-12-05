@@ -1,0 +1,7 @@
+natural_anchor,classifier,n_test,n_seeds,n_bootstrap,gain_2_6pct,gain_5_5pct,gain_10_35pct,diff_10_35_vs_2_6_mean,diff_10_35_vs_2_6_ci_low,diff_10_35_vs_2_6_ci_high,diff_includes_zero,slope_per_1pct_mean,slope_per_1pct_ci_low,slope_per_1pct_ci_high,slope_includes_zero,notes
+subset1,hist_gb,30000,10,1000,0.0019,0.00109,0.00224,0.00034,-0.00134,0.00205,True,6.4e-05,-0.000147,0.00028,True,Cross-tier trend CI includes 0 (not distinguishable from zero trend across tiers)
+subset1,rf,30000,10,1000,-0.00033,-0.00034,0.0022,0.00247,5e-05,0.00469,False,0.000339,2.8e-05,0.000642,False,Statistically positive trend across error-share tiers (both 10.35%-vs-2.6% diff and OLS slope exclude 0)
+subset1,logreg,30000,10,1000,-0.00232,-0.04096,-0.0012,0.00128,-0.00386,0.00677,True,0.000991,0.000374,0.001652,False,Sensitivity check (linear LogReg is dominated by sentinel 98->0 repairs in NumberOfTime60-89DaysPastDueNotWorse)
+subset2,hist_gb,30000,10,1000,0.00048,0.00109,0.00224,0.00174,0.00033,0.0032,False,0.000225,4.3e-05,0.00042,False,Statistically positive trend across error-share tiers (both 10.35%-vs-2.6% diff and OLS slope exclude 0)
+subset2,rf,30000,10,1000,8e-05,-0.00034,0.0022,0.00206,-0.00028,0.00442,True,0.000291,-4e-06,0.000599,True,Cross-tier trend CI includes 0 (not distinguishable from zero trend across tiers)
+subset2,logreg,30000,10,1000,-0.03943,-0.04096,-0.0012,0.03825,0.0338,0.04272,False,0.005271,0.00471,0.005816,False,Sensitivity check (linear LogReg is dominated by sentinel 98->0 repairs in NumberOfTime60-89DaysPastDueNotWorse)
