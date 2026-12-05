@@ -203,6 +203,11 @@ def test_m6_docs_and_privacy_hygiene():
     assert "Safe mode" in user_guide_text
     assert "Review only" not in user_guide_text
     assert "Review only" not in data_card_text
+    assert "Apply the repairs that passed the gate" in user_guide_text
+    assert "OpenDocument" in user_guide_text
+    assert "Parquet" in user_guide_text
+    assert "uses the first sheet that has data" in user_guide_text
+    assert "should use **Safe mode**" in data_card_text
     assert "$" not in user_guide_text
     assert "$" not in data_card_text
 
@@ -210,8 +215,17 @@ def test_m6_docs_and_privacy_hygiene():
     assert "generated with llama 3.1, see its licence" in third_party_text.lower()
     assert "generated with llama 3.1, see its licence" in data_card_text.lower()
 
-    assert "Gain over dirty by error share" in draft_text
-    assert "the benefit appears only when errors are dense, and is within noise at natural rates" in draft_text
+    draft_plain = draft_text.replace("`", "").lower()
+    assert "gain over dirty by error share" in draft_plain
+    assert "a positive trend appears in only two of the four tree-model cases" in draft_plain
+    assert "0.00109" in draft_text and "0.00224" in draft_text
+    assert (
+        "at the natural 2.6% rate the gain is small and does not repeat: hist_gb shows it on subset1 "
+        "but not on subset2, and rf shows none. it is larger at 10.35%, where hist_gb and rf beat "
+        "the dirty table, but hist_gb does not beat simple median fill."
+    ) in draft_plain
+    assert "the benefit appears only when errors are dense" not in draft_plain
+    assert "the benefit appears only when errors are dense" not in worklog_text.lower()
 
     for cleaned_doc in (third_party_text, data_card_text, draft_text, worklog_text):
         lowered = cleaned_doc.lower()

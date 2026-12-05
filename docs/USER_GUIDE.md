@@ -1,16 +1,16 @@
 # ContextGuard User Guide
 
-ContextGuard helps you inspect and clean dirty CSV tables with confidence-gated AI proposals, clear verification states, and full control over every cell change.
+ContextGuard helps you inspect and clean dirty tables (CSV, Excel, JSON or Parquet) with confidence-gated AI proposals, clear verification states, and full control over every cell change.
 
 ---
 
-## 1. Preparing and Uploading a CSV Table (and Optional Rule File)
+## 1. Preparing and Uploading a Table (and Optional Rule File)
 
-You can either select one of the built-in demo tables (`Beers`, `Soccer`, `Billionaire`) or upload your own CSV file. If you have domain validation rules for your table, you can also optionally upload a matching `.yaml` rule file alongside your CSV (required for `Verified only` mode and rule-confirmed `verified` repairs; follows the schema in `configs/validation/*.yaml`). All uploaded CSVs are checked before a cleaning job begins.
+You can either select one of the built-in demo tables (`Beers`, `Soccer`, `Billionaire`) or upload your own table. A file that is not a CSV is converted to CSV first. If you have domain validation rules for your table, you can also optionally upload a matching `.yaml` rule file alongside your CSV (required for `Verified only` mode and rule-confirmed `verified` repairs; follows the schema in `configs/validation/*.yaml`). Every uploaded table is checked before a cleaning job begins.
 
 ### Upload Requirements
-- **File extension:** `.csv` only. Excel workbooks (`.xlsx`, `.xls`), JSON, and Parquet files are rejected—save spreadsheets as CSV first.
-- **File size limit:** Up to **20 MB** per uploaded CSV file.
+- **File type:** CSV (`.csv`, `.tsv`, `.txt`), Excel (`.xlsx`, `.xlsm`, `.xls`), OpenDocument (`.ods`), JSON (a list of records or a dict of columns), JSON Lines (`.jsonl`, `.ndjson`) and Parquet. Anything other than CSV, TSV and text is converted to CSV on the server, with every value read as text, and the job shows a note that it was converted. An Excel or ODS file with several sheets uses the first sheet that has data, and the note says so. Password-protected or corrupted workbooks are rejected: remove the password or save the sheet as CSV. Other types (images, Word, PDF) are rejected.
+- **File size limit:** Up to **20 MB** per uploaded file.
 - **Supported encodings:**
   - UTF-8 (with or without BOM)
   - Windows-1252 (`cp1252`, including smart quotes and Western European punctuation)
@@ -30,7 +30,7 @@ You can either select one of the built-in demo tables (`Beers`, `Soccer`, `Billi
 
 ### Common Upload Error Messages
 If an uploaded file violates any check above, the upload fails with a plain message explaining how to fix it:
-- `"Upload failed. fixtures.xlsx is not a CSV file. Save it as CSV and try again."`
+- `"Upload failed. photo.png is not a supported file. Use CSV, TSV, Excel (.xlsx, .xls), OpenDocument (.ods), JSON, JSON Lines or Parquet."`
 - `"Upload failed. big.csv is too large (...). Maximum allowed size is 20.0 MB."`
 - `"Upload failed. empty.csv is empty. Upload a CSV file with a header row and at least one data row."`
 - `"Upload failed. header_only.csv has a header row but no data rows. Add at least one row of data and try again."`
@@ -59,6 +59,8 @@ Before any repair is applied automatically, ContextGuard runs label-free checks 
 1. **Estimated error rate (EM prior estimate):** Estimates the table's error prevalence without ground-truth labels. On very clean tables (around 0.5% errors, such as Restaurant), even a small number of false flags can outnumber real errors, so ContextGuard warns against `Automatic` mode and recommends **Safe mode**.
 2. **Candidate flag share & D2 column concentration:** Measures what fraction of cells the detectors flagged and whether a pattern detector is firing on most cells of a single text or name column (the D2 fire rate). High concentration triggers filtering so unique names are not over-flagged.
 3. **In-column reference support:** Checks the share of proposed repairs whose values already appear elsewhere in the same column, warning when proposals lack in-table evidence.
+
+These checks only **warn**; they never stop a job or refuse a table, and the decision stays with you. If they do not pass while `Automatic` is selected, only the repairs that a rule from your rule file confirms are applied, the results page shows a warning, and you choose: press **Apply the repairs that passed the gate** to apply the rest, or review the repairs one by one.
 
 ---
 
