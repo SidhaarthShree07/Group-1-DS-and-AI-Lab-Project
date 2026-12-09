@@ -1,0 +1,53 @@
+table,grouping,group,errors,contextguard,contextguard_sent_to_model,holoclean,dboost,raha_20_fixed,raha_own_rows_mean
+soccer,type,pattern,592,0.6976,0.8699,0.0101,0.1926,0.2416,0.5367
+soccer,type,outlier,197,0.6599,0.7056,0.0152,0.0,0.7563,0.7411
+billionaire,type,pattern,3016,0.6296,0.6601,0.0133,0.694,0.4241,0.5851
+billionaire,type,missing,1375,0.9615,1.0,0.9724,1.0,0.7571,0.8921
+billionaire,type,rule,740,0.1392,0.3392,0.0014,0.2959,0.0892,0.0176
+german,type,missing,12038,0.9691,1.0,0.7867,0.3757,1.0,1.0
+german,type,pattern,6266,0.0598,0.1325,0.0,0.4791,0.6021,0.6089
+german,type,rule,295,0.1186,0.2169,0.0,0.4271,0.0814,0.2419
+marketing,type,pattern,24085,0.0,0.0385,0.0,0.5544,0.2987,0.2346
+marketing,type,missing,2687,0.9665,1.0,0.1336,1.0,0.8009,1.0
+restaurant,type,pattern,633,0.0047,0.0126,0.0,0.0521,0.0,0.0588
+all five tables,type,pattern,34592,0.0778,0.1235,0.0013,0.5375,0.3581,0.3349
+all five tables,type,missing,16100,0.968,1.0,0.6935,0.5332,0.946,0.9908
+all five tables,type,rule,1035,0.1333,0.3043,0.001,0.3333,0.087,0.0815
+all five tables,type,outlier,197,0.6599,0.7056,0.0152,0.0,0.7563,0.7411
+soccer,kind,typo (1-3 edits),531,0.6629,0.855,0.0094,0.1224,0.1977,0.5341
+soccer,kind,"same format, different number or time",156,0.8333,0.891,0.0192,0.0,0.9359,0.9359
+soccer,kind,truncated,41,1.0,1.0,0.0244,0.9024,0.7317,0.5476
+soccer,kind,"valid value, wrong for this row",41,0.0,0.0,0.0,0.0,0.0732,0.0
+soccer,kind,extra text,20,1.0,1.0,0.0,0.6,0.4,0.5825
+billionaire,kind,other,1580,0.5348,0.569,0.0063,0.7241,0.4715,0.5638
+billionaire,kind,missing value,1375,0.9615,1.0,0.9724,1.0,0.7571,0.8921
+billionaire,kind,typo (1-3 edits),1195,0.7247,0.7314,0.0201,0.646,0.3456,0.6306
+billionaire,kind,"valid value, wrong for this row",739,0.1394,0.3383,0.0014,0.2963,0.0893,0.0176
+billionaire,kind,extra text,159,0.9874,0.9874,0.0377,0.9497,0.566,0.6726
+billionaire,kind,"same format, different number or time",70,0.4286,0.8571,0.0,0.2,0.4429,0.0486
+billionaire,kind,truncated,11,0.0,0.0,0.0,1.0,0.0,0.8318
+billionaire,kind,"same value, other format",2,0.5,1.0,0.0,0.5,0.0,0.3
+german,kind,missing value,12038,0.9691,1.0,0.7867,0.3757,1.0,1.0
+german,kind,other,2915,0.0467,0.1286,0.0,0.8021,0.8401,0.7775
+german,kind,typo (1-3 edits),2064,0.0804,0.1139,0.0,0.2389,0.5126,0.5555
+german,kind,truncated,950,0.0053,0.0379,0.0,0.1053,0.1147,0.3102
+german,kind,"valid value, wrong for this row",293,0.1126,0.2116,0.0,0.4232,0.0785,0.2381
+german,kind,extra text,269,0.2082,0.6134,0.0,0.1822,0.487,0.3243
+german,kind,"same format, different number or time",36,0.1667,0.3333,0.0,0.1389,0.1389,0.1889
+german,kind,"same value, other format",34,0.2353,0.2647,0.0,0.5588,0.6471,0.4559
+marketing,kind,"valid value, wrong for this row",23484,0.0,0.0139,0.0,0.5686,0.3063,0.2401
+marketing,kind,missing value,3288,0.7898,1.0,0.1092,0.8172,0.6545,0.8206
+restaurant,kind,other,478,0.0,0.0,0.0,0.0335,0.0,0.0745
+restaurant,kind,typo (1-3 edits),90,0.0333,0.0889,0.0,0.0444,0.0,0.0156
+restaurant,kind,extra text,36,0.0,0.0,0.0,0.2222,0.0,0.0
+restaurant,kind,"same value, other format",21,0.0,0.0,0.0,0.0476,0.0,0.0
+restaurant,kind,"same format, different number or time",6,0.0,0.0,0.0,0.6667,0.0,0.0333
+restaurant,kind,truncated,2,0.0,0.0,0.0,0.0,0.0,0.0
+all five tables,kind,"valid value, wrong for this row",24557,0.0056,0.026,0.0,0.5577,0.2967,0.2329
+all five tables,kind,missing value,16701,0.9332,1.0,0.6686,0.514,0.912,0.9559
+all five tables,kind,other,4973,0.1973,0.2562,0.002,0.7034,0.6423,0.6421
+all five tables,kind,typo (1-3 edits),3880,0.3575,0.4049,0.0075,0.3438,0.4062,0.5632
+all five tables,kind,truncated,1004,0.0458,0.0767,0.001,0.1474,0.1384,0.325
+all five tables,kind,extra text,484,0.4814,0.7066,0.0124,0.4545,0.4731,0.4253
+all five tables,kind,"same format, different number or time",268,0.6194,0.7873,0.0112,0.0858,0.6791,0.5836
+all five tables,kind,"same value, other format",57,0.1579,0.193,0.0,0.3684,0.386,0.2825
