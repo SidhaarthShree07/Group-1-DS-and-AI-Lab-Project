@@ -1,0 +1,15 @@
+{
+  "name": "contextguard-web",
+  "private": true,
+  "version": "0.6.0",
+  "description": "ContextGuard web front end (M6): upload a CSV, watch the cleaning run, review and download the repairs.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}

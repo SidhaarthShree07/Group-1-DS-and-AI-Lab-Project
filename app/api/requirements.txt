@@ -1,0 +1,13 @@
+# Job API (app/api). Installed on top of the repository's requirements.txt (pandas, pyyaml).
+fastapi==0.165.0
+uvicorn==0.55.0
+python-multipart
+# readers for the formats convert.py turns into CSV: .xlsx/.xlsm, .xls, .ods, .parquet
+openpyxl
+xlrd
+odfpy
+pyarrow
+# openpyxl uses it, when installed, to read the XML inside .xlsx files safely
+defusedxml
+# tests only (FastAPI's TestClient)
+httpx

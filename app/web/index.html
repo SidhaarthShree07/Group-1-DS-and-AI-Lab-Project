@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ContextGuard</title>
+<meta name="description" content="ContextGuard finds wrong cells in a table and repairs only what holds up. Upload a CSV, review every repair with its evidence, download the cleaned file.">
+<meta property="og:title" content="ContextGuard">
+<meta property="og:description" content="Finds the wrong cells in a table and repairs only what holds up.">
+<meta name="theme-color" content="#0f110d">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/src/styles.css">
+<!-- nothing but the dark background may show before the styles and the intro are ready -->
+<style>html,body{margin:0;background:#0f110d}#title:not(.on){opacity:0}#title{position:fixed;pointer-events:none}.grain{position:fixed;inset:0;width:100%;height:100%;opacity:.06;pointer-events:none}</style>
+</head>
+<body class="m-review">
+<a class="skip" href="#app">Skip to content</a>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="scrim sct" aria-hidden="true"></div>
+<div class="scrim scb" aria-hidden="true"></div>
+<div class="scrim side l" aria-hidden="true"></div>
+<div class="scrim side r" aria-hidden="true"></div>
+<svg class="grain" aria-hidden="true"><filter id="cgn"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.7 -0.6"/></filter><rect width="100%" height="100%" filter="url(#cgn)"/></svg>
+<h1 class="title" id="title" aria-label="ContextGuard">ContextGuard</h1>
+<div id="app"></div>
+<input type="file" id="pick-csv" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xls,.ods,.json,.jsonl,.ndjson,.parquet,text/csv" hidden>
+<input type="file" id="pick-rules" accept=".yaml,.yml,.json" hidden>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

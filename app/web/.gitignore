@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.env
+.env.local
+.vercel/
+public/api-url.json

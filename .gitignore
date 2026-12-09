@@ -49,3 +49,10 @@ env/
 .idea/
 *.swp
 *~
+
+# Job API: uploaded tables and results, access-code files and local settings never go in git
+app/api/_jobs/
+*.access
+access_codes*.txt
+.env.*
+!.env.example

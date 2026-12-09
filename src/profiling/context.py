@@ -127,6 +127,22 @@ class TableContext:
         self.df = dirty.map(norm).reset_index(drop=True)
         self.cols: List[str] = list(self.df.columns)
         self.n = len(self.df)
+        # Speed only, the prompts do not change.
+        # 1. Reading one cell with DataFrame.at costs about 20 microseconds, and one prompt can read thousands of
+        #    cells when many rows share a value. So every column is also kept as a plain Python list.
+        # 2. The facts about a group of rows (the majority value, the row weights) are the same for every cell of
+        #    that group, so they are computed once and kept in the caches below.
+        # The table is not changed after this point, so the caches never go out of date.
+        self._v: Dict[str, List[str]] = {}
+        for c in self.cols:
+            self._v[c] = self.df[c].tolist()
+        self._group_cache: Dict[tuple, tuple] = {}
+        self._determines_cache: Dict[tuple, tuple] = {}
+        self._determinants_cache: Dict[str, list] = {}
+        self._determined_cols_cache: Dict[str, list] = {}
+        self._count_map: Dict[str, dict] = {}
+        self._top_cache: Dict[str, list] = {}
+        self._filled_cache: Dict[str, list] = {}
         self.key_share = key_share  # a determinant with more distinct values than this share of rows is a key
         self._profile: Dict[str, dict] = {}
         self._index: Dict[str, dict] = {}
@@ -184,57 +200,128 @@ class TableContext:
     def short(value: str, limit: int = 40) -> str:
         return value if len(value) <= limit else value[: limit - 1] + "…"
 
+    # ---- cached lookups (same results as working them out again for every cell) ------------------
+    def _determinants_of(self, col: str) -> list:
+        """The columns A that determine `col` with strength 0.9 or more, as (strength, A), strongest first."""
+        if col not in self._determinants_cache:
+            fd = self.dependencies()
+            found = []
+            for (a, b), strength in fd.items():
+                if b == col and strength >= 0.9:
+                    found.append((strength, a))
+            found.sort(reverse=True)
+            self._determinants_cache[col] = found
+        return self._determinants_cache[col]
+
+    def _determined_by_col(self, col: str) -> list:
+        """The (at most) two columns B that `col` determines best, 0.9 or more, as (strength, B), strongest first."""
+        if col not in self._determined_cols_cache:
+            fd = self.dependencies()
+            found = []
+            for (a, b), strength in fd.items():
+                if a == col and strength >= 0.9:
+                    found.append((strength, b))
+            found.sort(reverse=True)
+            self._determined_cols_cache[col] = found[:2]
+        return self._determined_cols_cache[col]
+
+    def _group(self, a: str, key: str, col: str, rows: List[int]) -> tuple:
+        """For the rows that share the value `key` in column `a`, work out what `col` usually holds.
+
+        Returns (majority, k, rows): the majority value of `col`, how many rows hold it, and the rows themselves
+        (most reliable first when weighted_majority is on). The answer is the same for every cell of the group,
+        so it is worked out once per (a, key, col) and kept."""
+        cache_key = (a, key, col)
+        if cache_key in self._group_cache:
+            return self._group_cache[cache_key]
+
+        values = self._v[col]
+        counts = collections.Counter()
+        for r in rows:
+            counts[values[r]] += 1
+        majority, k = counts.most_common(1)[0]
+
+        if self.weighted_majority:
+            weights = self.row_reliability(rows, exclude=(a, col))
+            votes = collections.defaultdict(float)
+            for r in rows:
+                if values[r].lower() not in MISSING:
+                    votes[values[r]] += weights[r]
+            if votes:
+                majority = max(votes, key=votes.get)
+                k = counts[majority]
+
+            def most_reliable_first(r):
+                return -weights[r]
+
+            rows = sorted(rows, key=most_reliable_first)
+
+        self._group_cache[cache_key] = (majority, k, rows)
+        return self._group_cache[cache_key]
+
+    def _count_of(self, col: str, val: str) -> int:
+        """How many times `val` occurs in column `col`."""
+        if col not in self._count_map:
+            counts = self.profile(col)["counts"]
+            lookup = {}
+            for value, number in zip(counts.index, counts.to_numpy()):
+                lookup[value] = number
+            self._count_map[col] = lookup
+        return int(self._count_map[col].get(val, 0))
+
     # ---- facts about one cell ---------------------------------------------------------------
     def facts(self, i: int, col: str, max_chars: int = 40, n_similar: int = 3) -> dict:
         """Everything the prompt (and the evidence sentence) needs about cell (i, col)."""
-        val = self.df.at[i, col]
+        v = self._v
+        val = v[col][i]
         prof = self.profile(col)
         fd = self.dependencies()
         determined_by, determines = [], []
         best = None
-        determinants = sorted(((s, a) for (a, b), s in fd.items() if b == col and s >= 0.9), reverse=True)
+        determinants = self._determinants_of(col)
         entity_col = self.entity_key() if self.evidence_threshold < 0.9 else None
         if entity_col and entity_col != col and fd.get((entity_col, col), 0.0) >= self.evidence_threshold:
             # the entity column goes first, even when conflicting sources weaken its dependency
             determinants = [(fd[(entity_col, col)], entity_col)] + [(s, a) for s, a in determinants if a != entity_col]
         if self.skip_missing_keys:
-            determinants = [(s, a) for s, a in determinants if self.df.at[i, a].lower() not in MISSING]
+            kept = []
+            for s, a in determinants:
+                if v[a][i].lower() not in MISSING:
+                    kept.append((s, a))
+            determinants = kept
         for s, a in determinants[:2]:
-            rows = self.rows_with(a, self.df.at[i, a])
+            rows = self.rows_with(a, v[a][i])
             if len(rows) >= 2:
-                cnt = collections.Counter(self.df.at[r, col] for r in rows)
-                majority, k = cnt.most_common(1)[0]
-                if self.weighted_majority:
-                    weights = self.row_reliability(rows, exclude=(a, col))
-                    votes = collections.defaultdict(float)
-                    for r in rows:
-                        if self.df.at[r, col].lower() not in MISSING:
-                            votes[self.df.at[r, col]] += weights[r]
-                    if votes:
-                        majority = max(votes, key=votes.get)
-                        k = cnt[majority]
-                    rows = sorted(rows, key=lambda r: -weights[r])
+                majority, k, rows = self._group(a, v[a][i], col, rows)
                 weak_entity_evidence = a == entity_col and fd.get((a, col), 0.0) < 0.9
-                if weak_entity_evidence and differ_only_in_format(majority, self.df.at[i, col]):
+                if weak_entity_evidence and differ_only_in_format(majority, val):
                     continue  # the other rows only write the same number differently: nothing new to show
-                determined_by.append({"col": a, "key": self.df.at[i, a], "majority": majority, "k": k, "n": len(rows)})
+                determined_by.append({"col": a, "key": v[a][i], "majority": majority, "k": k, "n": len(rows)})
                 best = best or (a, rows)
         rows_same = self.rows_with(col, val)
         if len(rows_same) >= 2:
-            for s, b in sorted(((s, b) for (a, b), s in fd.items() if a == col and s >= 0.9), reverse=True)[:2]:
-                cnt = collections.Counter(self.df.at[r, b] for r in rows_same)
-                majority, k = cnt.most_common(1)[0]
-                if self.df.at[i, b] != majority:
-                    determines.append({"col": b, "majority": majority, "k": k, "n": len(rows_same), "here": self.df.at[i, b]})
+            for s, b in self._determined_by_col(col):
+                cache_key = (col, val, b)
+                if cache_key not in self._determines_cache:
+                    counts = collections.Counter()
+                    for r in rows_same:
+                        counts[v[b][r]] += 1
+                    self._determines_cache[cache_key] = counts.most_common(1)[0]
+                majority, k = self._determines_cache[cache_key]
+                if v[b][i] != majority:
+                    determines.append({"col": b, "majority": majority, "k": k, "n": len(rows_same), "here": v[b][i]})
         similar = []
         if best:
             a, rows = best
             others = [r for r in rows if r != i][:n_similar]
             show = [a, col] + [c for c in self.cols if c not in (a, col)][:3]
             for r in others:
-                similar.append({c: self.df.at[r, c] for c in show})
+                similar_row = {}
+                for c in show:
+                    similar_row[c] = v[c][r]
+                similar.append(similar_row)
         return {"value": val, "profile": prof, "determined_by": determined_by, "determines": determines,
-                "similar": similar, "shape": shape(val), "occurs": int(prof["counts"].get(val, 0)),
+                "similar": similar, "shape": shape(val), "occurs": self._count_of(col, val),
                 "max_chars": max_chars}
 
     def entity_key(self) -> Optional[str]:
@@ -266,9 +353,29 @@ class TableContext:
     def row_reliability(self, rows: List[int], exclude=()) -> Dict[int, float]:
         """How much to trust each row of a group: the share of its columns (other than `exclude`) that hold the
         group's most common value, with add-one smoothing. Rows that agree with the group elsewhere count more."""
-        cols = [c for c in self.cols if c not in exclude]
-        group_majority = {c: collections.Counter(self.df.at[r, c] for r in rows).most_common(1)[0][0] for c in cols}
-        return {r: (sum(self.df.at[r, c] == group_majority[c] for c in cols) + 1) / (len(cols) + 2) for r in rows}
+        v = self._v
+        cols = []
+        for c in self.cols:
+            if c not in exclude:
+                cols.append(c)
+
+        # the most common value of each column inside the group
+        group_majority = {}
+        for c in cols:
+            counts = collections.Counter()
+            for r in rows:
+                counts[v[c][r]] += 1
+            group_majority[c] = counts.most_common(1)[0][0]
+
+        # a row's score: how many of its columns hold the group's value, smoothed by adding one
+        reliability = {}
+        for r in rows:
+            agree = 0
+            for c in cols:
+                if v[c][r] == group_majority[c]:
+                    agree += 1
+            reliability[r] = (agree + 1) / (len(cols) + 2)
+        return reliability
 
     def blank_lines(self, i: int, col: str, prof: dict) -> List[str]:
         """Extra facts about an empty cell, shown only for empty cells (every other prompt is unchanged): the whole
@@ -276,12 +383,21 @@ class TableContext:
         Both can be read back from the ordinary prompt, so the training prompts can be rewritten by
         scripts/add_blank_context.py without the table."""
         lines = []
-        filled = [k for k in prof["counts"].index if k.lower() not in MISSING]
+        if col not in self._filled_cache:
+            non_empty = []
+            for value in prof["counts"].index:
+                if value.lower() not in MISSING:
+                    non_empty.append(value)
+            self._filled_cache[col] = non_empty
+        filled = self._filled_cache[col]
         if filled and prof["distinct"] <= 5:
             lines.append(f"the {len(filled)} non-empty values of this column are all of: "
                          + ", ".join(f"{self.short(k, 24)!r}" for k in filled) + "; an empty cell is not one of them")
         others = [c for c in self.cols if c != col]
-        n_filled = sum(self.df.at[i, c].lower() not in MISSING for c in others)
+        n_filled = 0
+        for c in others:
+            if self._v[c][i].lower() not in MISSING:
+                n_filled += 1
         lines.append(f"in this row {n_filled} of the other {len(others)} cells are filled")
         return lines
 
@@ -289,17 +405,29 @@ class TableContext:
     def prompt(self, i: int, col: str, blocks: Sequence[str] = ALL_BLOCKS, max_chars: int = 40,
                n_similar: int = 3, top_values: bool = True) -> str:
         f = self.facts(i, col, max_chars, n_similar)
-        sh = lambda v, m=max_chars: self.short(v, m)  # noqa: E731
+
+        def sh(text, limit=max_chars):
+            return self.short(text, limit)
+
         prof, val = f["profile"], f["value"]
-        row = "\n".join(
-            f"- {c}: {sh(self.df.at[i, c])!r}" + ("   <-- SUSPECT" if c == col else "") for c in self.cols
-        )
+        row_lines = []
+        for c in self.cols:
+            line = f"- {c}: {sh(self._v[c][i])!r}"
+            if c == col:
+                line += "   <-- SUSPECT"
+            row_lines.append(line)
+        row = "\n".join(row_lines)
         text = TASK + f"Table: {self.name} | Column: {col} | Cell value: {sh(val, 80)!r}\n\nRow:\n{row}\n\n"
         if "profile" in blocks:
             lines = [f"type: {'numeric' if prof['numeric'] else 'text/categorical'}, {prof['distinct']} distinct values, "
                      f"{prof['missing'] * 100:.1f}% missing"]
             if top_values:
-                top = ", ".join(f"{sh(k, 24)!r} ({v})" for k, v in prof["counts"].head(5).items())
+                if col not in self._top_cache:
+                    self._top_cache[col] = list(prof["counts"].head(5).items())
+                top_parts = []
+                for value, number in self._top_cache[col]:
+                    top_parts.append(f"{sh(value, 24)!r} ({number})")
+                top = ", ".join(top_parts)
                 lines.append(f"most frequent values: {top}")
             if prof["shapes"]:
                 lines.append("common patterns: " + ", ".join(
