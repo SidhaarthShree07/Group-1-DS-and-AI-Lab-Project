@@ -1,6 +1,6 @@
 # Data
 
-No raw or processed data files are committed (`raw/`, `processed/` and `splits/` stay empty in git; only the 20-record sample in `sample/` is tracked). `scripts/download_data.py` downloads every source from its owner at a pinned version and checks SHA-256; `scripts/build_all.sh` builds everything else. This file lists where each table comes from, under which licence, and how errors are defined.
+No raw or processed data files are committed (`raw/`, `processed/` and `splits/` stay empty in git; only the 20-record sample in `sample/` is tracked, plus three demo slices of about 200 rows each under `app/web/public/demo/` for the web app, listed with their sources in `THIRD_PARTY.md`). `scripts/download_data.py` downloads every source from its owner at a pinned version and checks SHA-256; `scripts/build_all.sh` builds everything else. This file lists where each table comes from, under which licence, and how errors are defined.
 
 ## Sources and licences
 
