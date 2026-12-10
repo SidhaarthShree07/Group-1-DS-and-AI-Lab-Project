@@ -10,7 +10,7 @@ Exposes two entry points called around the GPU model endpoint (/predict):
   - finish(df, candidates, answers, mode, rules_path=None)
       Runs Stage 4 (gate 0.5 / 0.8, repair_conf 0.9, contested_threshold 0.7),
       Stage 4b (RepairValidator using ONLY rules_path when provided; the same states in every mode), and
-      TA Point 3 label-free table checks.
+      course-team point 3 label-free table checks.
 """
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def compute_table_checks(
     max_col_concentration: float = MAX_COL_CONCENTRATION,
     min_repairs_in_column: float = MIN_REPAIRS_IN_COLUMN,
 ) -> Dict[str, Any]:
-    """Compute label-free table checks and warnings (TA Point 3) before repairs are applied."""
+    """Compute label-free table checks and warnings (course-team point 3) before repairs are applied."""
     probs = [
         float(p["p_error"])
         for p in preds
@@ -298,7 +298,7 @@ def finish(
     mode: str = "review",
     rules_path: Optional[str | Path] = None,
 ) -> Dict[str, Any]:
-    """Run Stage 4 (gate), Stage 4b (validation) and the TA Point 3 table checks.
+    """Run Stage 4 (gate), Stage 4b (validation) and the course-team point 3 table checks.
 
     Args:
         df: Uploaded table with every cell as a string.
@@ -345,7 +345,7 @@ def finish(
         validate_predictions("uploaded", dirty, preds, rules=rules, apply_unverified=True)
     t_validate = time.perf_counter() - t1
 
-    # TA Point 3: label-free table checks on dirty table + model answers
+    # Course-team point 3: label-free table checks on dirty table + model answers
     n_cells = len(dirty) * len(dirty.columns) if not dirty.empty else 0
     dirty_values_by_col = {
         str(col): {norm(v) for v in dirty[col]}

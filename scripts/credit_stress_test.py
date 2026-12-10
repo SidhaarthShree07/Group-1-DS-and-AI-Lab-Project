@@ -1,5 +1,5 @@
 # Author: Jashan Tiwari
-"""Milestone 6 (TA Point 2b): Credit Error-Rate Stress Test (5% and 10% Real Errors).
+"""Milestone 6 (course-team point 2b): Credit Error-Rate Stress Test (5% and 10% Real Errors).
 
 Builds two enriched-error 30,000-row Credit training subsets (~5% and ~10% real
 cell error rates) by selecting real error-containing rows from the non-test Credit

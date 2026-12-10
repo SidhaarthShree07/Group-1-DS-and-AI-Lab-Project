@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Milestone 6 (TA Point 3): Conservative repair mode and label-free table-check replay.
+"""Milestone 6 (course-team point 3): Conservative repair mode and label-free table-check replay.
 
 Author: Sahilpreet
 

@@ -16,7 +16,7 @@ Protocol:
    on real P(error) values, without reading ground truth labels.
 3. Compares the EM estimate against the oracle ground-truth candidate error rate and
    the fixed default training prior (p0 = 0.50).
-4. Implements the TA's three-state routing policy for tables without validation rules:
+4. Implements the course team's three-state routing policy for tables without validation rules:
    - State 1 ("not verified"): Repairs passing the confidence gate (p_repair_min >= 0.90)
      are applied and marked "not verified" (no rule files for unseen tables).
    - State 2 ("needs review"): Remaining flagged candidate cells (p_error >= 0.50) are routed

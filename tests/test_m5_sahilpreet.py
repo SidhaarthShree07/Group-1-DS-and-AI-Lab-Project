@@ -100,7 +100,7 @@ class TestExperimentX10:
 
 
 class TestExperimentX11:
-    """Verifies Experiment X11 dynamic evaluation and TA three-state routing."""
+    """Verifies Experiment X11 dynamic evaluation and the course team's three-state routing."""
 
     def test_unseen_tables_three_state_routing(self):
         # Sample synthetic candidate predictions

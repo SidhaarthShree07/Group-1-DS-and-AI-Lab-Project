@@ -1,5 +1,5 @@
 # Author: Jashan Tiwari
-"""Milestone 6 (TA Point 2): Credit Significance & Repeatability Analysis.
+"""Milestone 6 (course-team point 2): Credit Significance & Repeatability Analysis.
 
 Evaluates whether the downstream Credit ROC-AUC changes observed in Milestone 5
 (+0.0027 HistGB, +0.0026 RF, -0.0023 LogReg) are repeatable and statistically
