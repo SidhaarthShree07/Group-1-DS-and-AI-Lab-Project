@@ -254,7 +254,11 @@ async function loadJobs() {
 }
 async function checkMe() {
   try { const who = await api.me(); S.user = who.name; S.needCode = false; }
-  catch (e) { if (e.status === 401) { S.needCode = true; S.user = null; } }
+  catch (e) {
+    /* 401: a code is needed. Any other failure (the service is off, no connection, a proxy page instead of JSON) must not
+       look like being signed in, so the sign-in screen shows with the reason and the demo button stays available */
+    if (!IS_MOCK) { S.needCode = true; S.user = null; if (e.status !== 401) S.codeError = e.status ? e.message : 'Could not reach the cleaning service right now. Check your connection, then reload the page. You can still try the demo below.'; }
+  }
 }
 async function signIn(code) {
   S.signingIn = true; S.codeError = ''; render();
