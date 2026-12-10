@@ -9,7 +9,7 @@ A small language model that runs locally, fine-tuned for cell-level data cleanin
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.12-3776AB.svg)
 ![Model](https://img.shields.io/badge/model-Gemma%204%20E4B--it%20%2B%20LoRA-orange.svg)
-![Tests](https://img.shields.io/badge/tests-192-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-261-brightgreen.svg)
 ![Stage](https://img.shields.io/badge/stage-Milestone%206-informational.svg)
 
 [Overview](#overview) ·
@@ -93,7 +93,17 @@ Precision is above 0.93 on Soccer, Billionaire and German. Two tables show where
 
 **Choosing the final model** (validation splits of the five core tables, 29,200 cells): the weight average of the M4 model and two retrains has the best F1 (0.932), precision (0.950) and calibration (ECE 0.014) and the fewest false flags (129) of the four models; see the [M5 report](docs/milestones/M5/Milestone5_Report.md), Section 6.1.
 
-**Downstream (Credit, 30,000 rows):** training on the cleaned file moves ROC-AUC from 0.8565 to 0.8592 for gradient boosting and from 0.8362 to 0.8388 for a random forest (clean: 0.8604 and 0.8411); logistic regression has no dirty-to-clean gap. Whether a gain of about 0.003 is larger than run-to-run variation is tested in Milestone 6.
+**Downstream (Credit, 30,000 rows).** Milestone 6 tested whether training on the cleaned file beats training on the dirty one, with 10 training seeds and 1,000 paired bootstrap resamples on the same clean test split ([`docs/tables/m6_credit_significance.csv`](docs/tables/m6_credit_significance.csv), [`m6_credit_stress.csv`](docs/tables/m6_credit_stress.csv)). The gain grows with the error rate:
+
+| Share of feature cells wrong | Gradient boosting, ROC-AUC gain | Random forest, ROC-AUC gain |
+|:--:|:--:|:--:|
+| 2.6% (natural, two disjoint subsets) | +0.0020 and +0.0006 | -0.0003 and -0.0000 (no gain) |
+| 5.5% | +0.0010 | -0.0001 (no gain) |
+| 10.35% | +0.0022 | **+0.0019** (95% interval +0.0003 to +0.0039) |
+
+At the natural rate the gain is small and does not repeat; at 10.35% both models beat the dirty table. Gradient boosting handles empty cells itself, so a simple column-median fill matches it at 5.5% and is not beaten at 10.35%; for the random forest median filling does nothing. Logistic regression has no dirty-to-clean gap.
+
+**Table checks (Milestone 6).** Before anything is applied automatically, four label-free checks look at the table (estimated error rate at least 0.020, flagged share at most 0.35, no more than half of the flags in one column, at least 5% of the repairs already seen in the column). Marketing and Restaurant fail them, which takes their wrong applied repairs from 101 (43 and 58) to 0; Soccer, German and Billionaire pass ([`docs/tables/m6_conservative_mode.csv`](docs/tables/m6_conservative_mode.csv)).
 
 ### Core test splits (Milestone 4 model)
 
@@ -130,7 +140,7 @@ On the fine-tuned run (validation subset) the layer turns **113 wrong gate repai
 
 Validation loss on one fixed sample of 1,024 examples: **1.2014** for the base model, **0.0430** for the final adapter (best step 1,200 of 1,722, about six hours). Training curves and the calibration diagram: [`docs/figures/m4/`](docs/figures/m4/). Sample outputs for every outcome: [`docs/milestones/M4/sample_outputs.md`](docs/milestones/M4/sample_outputs.md).
 
-**Reports:** Milestone 5 [PDF](docs/milestones/M5/Milestone5_Report.pdf) · [Markdown](docs/milestones/M5/Milestone5_Report.md) · [Slides](docs/milestones/M5/slides/) · [Worklog](docs/milestones/M5/Milestone5_Worklog.md) — Milestone 4 [PDF](docs/milestones/M4/Milestone4_Report.pdf) · [Markdown](docs/milestones/M4/Milestone4_Report.md)
+**Reports:** Milestone 6 [PDF](docs/milestones/M6/Milestone6_Report.pdf) · [Markdown](docs/milestones/M6/Milestone6_Report.md) · [Slides](docs/milestones/M6/slides/) · [Worklog](docs/milestones/M6/Milestone6_Worklog.md) — Milestone 5 [PDF](docs/milestones/M5/Milestone5_Report.pdf) · [Markdown](docs/milestones/M5/Milestone5_Report.md) · [Slides](docs/milestones/M5/slides/) · [Worklog](docs/milestones/M5/Milestone5_Worklog.md) — Milestone 4 [PDF](docs/milestones/M4/Milestone4_Report.pdf) · [Markdown](docs/milestones/M4/Milestone4_Report.md)
 
 ## Web app
 
@@ -141,9 +151,26 @@ Milestone 6 turns the pipeline into an app: upload a CSV, choose how repairs are
 | Front end | [`app/web/`](app/web/) | static site (Vite, no framework), deployed on Vercel; with no API address set it replays stored results for the demo tables |
 | Job API | [`app/api/`](app/api/) | FastAPI; runs jobs one at a time on the model server; endpoints in [`app/web/API.md`](app/web/API.md) |
 
+<table>
+<tr>
+<td width="50%"><img src="docs/figures/m6/app/03_upload_mode.jpg" alt="Upload a table and choose how repairs are applied"><br><sub><b>Upload</b> a table (or a demo table) and choose the mode.</sub></td>
+<td width="50%"><img src="docs/figures/m6/app/04_run_model_stage.jpg" alt="The run: the model reads each candidate cell"><br><sub><b>Run:</b> six stages with live counts while the model reads each candidate.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/figures/m6/app/06_results_summary.jpg" alt="Results summary with cells checked, flagged, repairs proposed"><br><sub><b>Results:</b> what was checked, flagged and proposed, and the table checks.</sub></td>
+<td width="50%"><img src="docs/figures/m6/app/07_flagged_cells.jpg" alt="Flagged cells with the evidence for each repair"><br><sub><b>Review:</b> every flagged cell with its evidence; accept, reject or type your own value.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/figures/m6/app/08_clean_run_game.jpg" alt="Clean Run, the waiting game"><br><sub><b>Clean Run:</b> a small game for long jobs.</sub></td>
+<td width="50%"><img src="docs/figures/m6/app/01_home.jpg" alt="Home screen"><br><sub><b>Home</b> screen.</sub></td>
+</tr>
+</table>
+
 **Try it:** open [contextguard-web.vercel.app](https://contextguard-web.vercel.app). Real runs need an access code, because they use the team's GPU. **Try the demo** on the sign-in screen needs no code: it loads the Beers table, plays about two minutes of the run in your browser (with a small waiting game), then lets you review and edit every flagged cell. The demo replays stored results; nothing is uploaded.
 
 Three repair modes: **safe mode** (default, nothing is applied until the user accepts it), **verified only** (applies repairs a rule file confirms) and **automatic** (applies every repair that passes the gate). How to run both parts: [`app/web/README.md`](app/web/README.md) and [`app/api/README.md`](app/api/README.md).
+
+**Documentation.** [User guide](docs/USER_GUIDE.md) (how to use the app), [overview](docs/overview.md), [technical document](docs/technical_doc.md), [API document](docs/api_doc.md), [model card](docs/model_card.md), [data card](docs/DATA_CARD.md), [licences](docs/licenses.md), [deployment note](docs/DEPLOYMENT_MODEL.md), the [Milestone 6 evaluation update](docs/evaluation_m6.md) and the [reproducibility guide](REPRODUCIBILITY.md), which explains how to rerun every number.
 
 **Demo tables.** Three small tables (about 200 rows each: Beers with its rule file, Soccer, Billionaire) are in [`app/web/public/demo/`](app/web/public/demo/) so the app can be tried without uploading anything. Each has a `.results.json` with what the final pipeline found on it, which the front end replays when no job API is connected (the top bar then shows "Demo data"; `scripts/build_demo_results.py` builds these files from a pipeline run). Where each table comes from and under which licence: [`THIRD_PARTY.md`](THIRD_PARTY.md), [`docs/DATA_CARD.md`](docs/DATA_CARD.md).
 
@@ -255,7 +282,7 @@ Every number in the Milestone 4 and 5 reports is in [`docs/tables/`](docs/tables
 | [`app/`](app/) | The web app: front end (`web/`) and job API (`api/`) |
 | [`scripts/`](scripts/) | Entry points: the pipeline, training and evaluation drivers, data build, audits |
 | [`configs/`](configs/) | The frozen pipeline, one training config per run, and the validation rule files |
-| [`tests/`](tests/) | pytest suite, 192 tests |
+| [`tests/`](tests/) | pytest suite, 261 tests |
 | [`docs/`](docs/) | Milestone reports, worklogs and slides (`milestones/`), every reported number (`tables/`), figures, the evaluation protocol (`protocol/`), qualitative examples (`examples/`) |
 | [`data/`](data/) | Sources and licences, a 20-record sample. Raw, processed and split data are not in git |
 | [`outputs/`](outputs/) | Model-comparison reports. Run outputs are not committed |
@@ -335,6 +362,7 @@ The five core tables hold 18,414 verified error cells. The public TableEG copies
 - **Empty cells are a labelling policy.** Whether an empty cell is an error depends on how a table was labelled; the model leaves 941 of 966 legitimately empty cells alone in validation but will flag some on tables that treat blanks as normal.
 - **Repairs need a reference.** Rule files exist for three core tables (Hospital, Flights, Beers). Without one, repairs are *not verified*; passing the rules means consistent, not correct.
 - **Flights.** Raha with 20 labelled rows beats ContextGuard on the core test split (0.898 against 0.852).
+- **The Credit gain depends on the error rate.** At the natural 2.6% rate it is small and does not repeat across subsets; it becomes clear at about 10% (see Results).
 - **Single seeds and fixed thresholds.** Differences of about 0.01 F1 between models are within retraining variation; the gate is not tuned per table.
 
 ## Project progress
@@ -346,18 +374,18 @@ The five core tables hold 18,414 verified error cells. The public TableEG copies
 | 3 | Architecture and pipeline | Detectors, context builder, inference, gate, end-to-end run on a subset, LoRA smoke run | ✅ |
 | 4 | **Training and evaluation** | Full LoRA training and hyper-parameter study, two new detectors, entity evidence, repair-confidence gate, repair validation layer, calibration study, baselines on the test splits | ✅ |
 | 5 | **Unseen tables and downstream test** | Final model (weight average), M5 detectors and D2 filter, five unseen tables against three baselines, Credit downstream test, EM prior and calibration studies, Qwen pilot | ✅ |
-| 6 | Deployment and documentation | Web app (front end and job API), model service, significance of the Credit gain, conservative repair mode, final report | ⏳ |
+| 6 | **Deployment and documentation** | Web app (front end and job API) with a no-code demo, model endpoint, model published on Hugging Face, significance of the Credit gain at three error rates, table checks before automatic repair, user, technical and model documents, reproducibility guide, final report | ✅ |
 
 ## Team
 
 | Member | Area |
 |---|---|
-| **Sidhaarth Shree** ([@SidhaarthShree07](https://github.com/SidhaarthShree07)) | LLM, training, pipeline, validation layer, evaluation, integration, repository owner |
-| **Jashan** ([@jashantiwari044](https://github.com/jashantiwari044)) | Benchmark tables and splits; training records, hyper-parameter analysis, sample outputs |
-| **Sahilpreet** ([@23f3000115](https://github.com/23f3000115)) | External datasets; decision scoring, prior estimation, calibration study |
-| **Aaradhya** ([@adhi1911](https://github.com/adhi1911)) | Detectors and baselines, candidate recall, missed-error analysis |
+| **Sidhaarth Shree** ([@SidhaarthShree07](https://github.com/SidhaarthShree07)) | LLM, training, pipeline, validation layer, evaluation, integration, web app and job API, deployment, model release, repository owner |
+| **Jashan** ([@jashantiwari044](https://github.com/jashantiwari044)) | Benchmark tables and splits; training records, hyper-parameter analysis, sample outputs; Credit significance and stress tests, upload checks, demo tables, user guide |
+| **Sahilpreet** ([@23f3000115](https://github.com/23f3000115)) | External datasets; decision scoring, prior estimation, calibration study; detector stage service and table checks |
+| **Aaradhya** ([@adhi1911](https://github.com/adhi1911)) | Detectors and baselines, candidate recall, missed-error analysis; model endpoint, deployment note, recall by error type |
 
-Worklogs: [M1](docs/milestones/M1/Milestone1_Worklog.md) · [M2](docs/milestones/M2/Milestone2_Worklog.md) · [M3](docs/milestones/M3/Milestone3_Worklog.md) · [M4](docs/milestones/M4/Milestone4_Worklog.md) · [M5](docs/milestones/M5/Milestone5_Worklog.md)
+Worklogs: [M1](docs/milestones/M1/Milestone1_Worklog.md) · [M2](docs/milestones/M2/Milestone2_Worklog.md) · [M3](docs/milestones/M3/Milestone3_Worklog.md) · [M4](docs/milestones/M4/Milestone4_Worklog.md) · [M5](docs/milestones/M5/Milestone5_Worklog.md) · [M6](docs/milestones/M6/Milestone6_Worklog.md)
 
 ## References
 
