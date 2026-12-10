@@ -1,8 +1,8 @@
-# Milestone 6 Evaluation Update & TA Point 3: Conservative Mode and Detector Service
+# Milestone 6 evaluation update: conservative mode and detector service
 
 **Author:** Sahilpreet  
 **Role:** Evaluation, Calibration, Gating & CPU Detector Service  
-**Sources:** [`docs/tables/m5_final_rows.csv`](../../tables/m5_final_rows.csv), [`docs/tables/m5/x10_pass_rules_summary.csv`](../../tables/m5/x10_pass_rules_summary.csv), [`docs/tables/m5/x11_unseen_priors.csv`](../../tables/m5/x11_unseen_priors.csv), [`docs/tables/m5/x15_hallucination_groundedness.csv`](../../tables/m5/x15_hallucination_groundedness.csv), [`docs/tables/m6_conservative_mode.csv`](../../tables/m6_conservative_mode.csv), [`docs/tables/m6_service_timings.csv`](../../tables/m6_service_timings.csv)
+**Sources:** [`docs/tables/m5_final_rows.csv`](tables/m5_final_rows.csv), [`docs/tables/m5/x10_pass_rules_summary.csv`](tables/m5/x10_pass_rules_summary.csv), [`docs/tables/m5/x11_unseen_priors.csv`](tables/m5/x11_unseen_priors.csv), [`docs/tables/m5/x15_hallucination_groundedness.csv`](tables/m5/x15_hallucination_groundedness.csv), [`docs/tables/m6_conservative_mode.csv`](tables/m6_conservative_mode.csv), [`docs/tables/m6_service_timings.csv`](tables/m6_service_timings.csv)
 
 ---
 
@@ -12,7 +12,7 @@ Every figure below is computed directly from the saved run outputs (`final_val`,
 
 ### 1.1 Final M5 Pipeline Detection and Applied-Repair Quality
 
-From [`docs/tables/m5_final_rows.csv`](../../tables/m5_final_rows.csv) (`final_pipeline`, `decision not keep` row; 20 labelled rows excluded on unseen test tables):
+From [`docs/tables/m5_final_rows.csv`](tables/m5_final_rows.csv) (`final_pipeline`, `decision not keep` row; 20 labelled rows excluded on unseen test tables):
 
 | Split | Table | Scored Cells | True Errors | Precision | Recall | F1 | Applied Repairs | Applied Wrong | Wrong % |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -30,15 +30,15 @@ On **Restaurant** (all 132,077 cells, `m6_conservative_mode.csv` / `x11_unseen_p
 
 ### 1.2 Threshold Calibration, EM Priors, and Hallucination Suppression
 
-- **Threshold & Calibration Check (X10, [`x10_pass_rules_summary.csv`](../../tables/m5/x10_pass_rules_summary.csv)):** Lowering $t_1$ from `0.500` to `0.378` dropped mean test F1 from `0.7445` to `0.7357` (failing on Hospital, Movies, Rayyan); lowering repair confidence $t_2$ from `0.900` to `0.648` raised gate-level FRR from `3.40%` to `6.51%`. Both baselines (`t1 = 0.500`, `t2 = 0.900`) were kept, and temperature scaling `T = 0.826` passed (ECE improved on all 5 test tables).
-- **Unsupervised EM Priors (X11, [`x11_unseen_priors.csv`](../../tables/m5/x11_unseen_priors.csv)):** Candidate-level EM priors (`estimate_prior_em`) recover prevalence shift without labels: German `0.9187` (true `0.8869`), Billionaire `0.5665` (true `0.5455`), Soccer `0.2183` (true `0.2970`), Marketing `0.2815` (true `0.4073`), and Restaurant `0.0494` (true `0.0042`, down 10× from the `0.50` default).
-- **Hallucination & Groundedness (X15, [`x15_hallucination_groundedness.csv`](../../tables/m5/x15_hallucination_groundedness.csv)):** The confidence gate (`p_repair_min >= 0.90`) cuts gated hallucination rates to `0.00%` on Beers, Flights, Hospital, Movies, and Marketing (`0.24%` on German, `2.23%` on Billionaire, `4.61%` on Soccer, `13.24%` on Rayyan), and cuts clean-cell corruptions on German from `247` to `5` and Billionaire from `217` to `31`. On Restaurant, 46 of 59 gated repairs (`77.97%`) remain ungrounded and 58 clean cells are corrupted.
+- **Threshold & Calibration Check (X10, [`x10_pass_rules_summary.csv`](tables/m5/x10_pass_rules_summary.csv)):** Lowering $t_1$ from `0.500` to `0.378` dropped mean test F1 from `0.7445` to `0.7357` (failing on Hospital, Movies, Rayyan); lowering repair confidence $t_2$ from `0.900` to `0.648` raised gate-level FRR from `3.40%` to `6.51%`. Both baselines (`t1 = 0.500`, `t2 = 0.900`) were kept, and temperature scaling `T = 0.826` passed (ECE improved on all 5 test tables).
+- **Unsupervised EM Priors (X11, [`x11_unseen_priors.csv`](tables/m5/x11_unseen_priors.csv)):** Candidate-level EM priors (`estimate_prior_em`) recover prevalence shift without labels: German `0.9187` (true `0.8869`), Billionaire `0.5665` (true `0.5455`), Soccer `0.2183` (true `0.2970`), Marketing `0.2815` (true `0.4073`), and Restaurant `0.0494` (true `0.0042`, down 10× from the `0.50` default).
+- **Hallucination & Groundedness (X15, [`x15_hallucination_groundedness.csv`](tables/m5/x15_hallucination_groundedness.csv)):** The confidence gate (`p_repair_min >= 0.90`) cuts gated hallucination rates to `0.00%` on Beers, Flights, Hospital, Movies, and Marketing (`0.24%` on German, `2.23%` on Billionaire, `4.61%` on Soccer, `13.24%` on Rayyan), and cuts clean-cell corruptions on German from `247` to `5` and Billionaire from `217` to `31`. On Restaurant, 46 of 59 gated repairs (`77.97%`) remain ungrounded and 58 clean cells are corrupted.
 
 ---
 
-## 2. TA Point 3: Conservative Repair Modes and Label-Free Table Checks
+## 2. Conservative repair modes and Label-Free Table Checks
 
-Script: [`scripts/conservative_mode_replay.py`](../../../scripts/conservative_mode_replay.py) · Table: [`docs/tables/m6_conservative_mode.csv`](../../tables/m6_conservative_mode.csv)
+Script: [`scripts/conservative_mode_replay.py`](../scripts/conservative_mode_replay.py) · Table: [`docs/tables/m6_conservative_mode.csv`](tables/m6_conservative_mode.csv)
 
 ### 2.1 Three Repair Modes in the Application
 
@@ -87,7 +87,7 @@ Note on `d2_fire_rate`: Movies (`0.7764`), German (`0.9534`), and Billionaire (`
 
 ### M3 Subset Stage Timings (`docs/tables/m6_service_timings.csv`)
 
-Measured on the 100-row M3 subset (`Hospital` 1,900 cells, `Flights` 600 cells, `Beers` 1,000 cells) via [`scripts/benchmark_detector_stage.py`](../../../scripts/benchmark_detector_stage.py):
+Measured on the 100-row M3 subset (`Hospital` 1,900 cells, `Flights` 600 cells, `Beers` 1,000 cells) via [`scripts/benchmark_detector_stage.py`](../scripts/benchmark_detector_stage.py):
 
 | Table | Candidates | Flagged | Mode (`rules_path`) | Verified / Not Verified / Review | Detect (s) | Context (s) | Gate (s) | Validate (s) | Total CPU (s) |
 |---|---:|---:|---|---:|---:|---:|---:|---:|---:|

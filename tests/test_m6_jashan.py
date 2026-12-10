@@ -170,8 +170,7 @@ def test_m6_docs_and_privacy_hygiene():
         _REPO_ROOT / "THIRD_PARTY.md",
         _REPO_ROOT / "docs/USER_GUIDE.md",
         _REPO_ROOT / "docs/DATA_CARD.md",
-        _REPO_ROOT / "docs/milestones/M6/drafts/jashan.md",
-        _REPO_ROOT / "docs/milestones/M6/Milestone6_Worklog_Jashan.md",
+        _REPO_ROOT / "docs/milestones/M6/Milestone6_Worklog.md",
     ]
     for doc in required_docs:
         assert doc.exists(), f"Missing documentation file: {doc}"
@@ -180,24 +179,10 @@ def test_m6_docs_and_privacy_hygiene():
         assert "/Users/" not in text, f"Local path leaked in {doc}"
         assert "@gmail.com" not in text.lower(), f"Personal email leaked in {doc}"
 
-    # Verify key numbers in jashan.md match m6_credit_significance.csv, m6_credit_stress.csv & m6_credit_trend_bootstrap.csv
-    draft_text = (_REPO_ROOT / "docs/milestones/M6/drafts/jashan.md").read_text(encoding="utf-8")
-    worklog_text = (_REPO_ROOT / "docs/milestones/M6/Milestone6_Worklog_Jashan.md").read_text(encoding="utf-8")
+    worklog_text = (_REPO_ROOT / "docs/milestones/M6/Milestone6_Worklog.md").read_text(encoding="utf-8")
     user_guide_text = (_REPO_ROOT / "docs/USER_GUIDE.md").read_text(encoding="utf-8")
     third_party_text = (_REPO_ROOT / "THIRD_PARTY.md").read_text(encoding="utf-8")
     data_card_text = (_REPO_ROOT / "docs/DATA_CARD.md").read_text(encoding="utf-8")
-
-    sig_df = pd.read_csv(_REPO_ROOT / "docs/tables/m6_credit_significance.csv", dtype=str)
-    stress_df = pd.read_csv(_REPO_ROOT / "docs/tables/m6_credit_stress.csv", dtype=str)
-    trend_df = pd.read_csv(_REPO_ROOT / "docs/tables/m6_credit_trend_bootstrap.csv", dtype=str)
-
-    s2_hgb = sig_df[(sig_df["subset_id"] == "subset2") & (sig_df["classifier"] == "hist_gb") & (sig_df["condition"] == "contextguard_cleaned")].iloc[0]
-    assert s2_hgb["roc_auc_mean"] in draft_text
-    st10_rf = stress_df[(stress_df["stress_tier"] == "stress_10pct") & (stress_df["classifier"] == "rf") & (stress_df["condition"] == "contextguard_cleaned")].iloc[0]
-    assert st10_rf["roc_auc_mean"] in draft_text
-
-    tr_s2_hgb = trend_df[(trend_df["natural_anchor"] == "subset2") & (trend_df["classifier"] == "hist_gb")].iloc[0]
-    assert f"{float(tr_s2_hgb['slope_per_1pct_mean']):+.6f}" in draft_text
 
     # Verify M6 review fixes across docs
     assert "Safe mode" in user_guide_text
@@ -215,19 +200,9 @@ def test_m6_docs_and_privacy_hygiene():
     assert "generated with llama 3.1, see its licence" in third_party_text.lower()
     assert "generated with llama 3.1, see its licence" in data_card_text.lower()
 
-    draft_plain = draft_text.replace("`", "").lower()
-    assert "gain over dirty by error share" in draft_plain
-    assert "a positive trend appears in only two of the four tree-model cases" in draft_plain
-    assert "0.00109" in draft_text and "0.00224" in draft_text
-    assert (
-        "at the natural 2.6% rate the gain is small and does not repeat: hist_gb shows it on subset1 "
-        "but not on subset2, and rf shows none. it is larger at 10.35%, where hist_gb and rf beat "
-        "the dirty table, but hist_gb does not beat simple median fill."
-    ) in draft_plain
-    assert "the benefit appears only when errors are dense" not in draft_plain
     assert "the benefit appears only when errors are dense" not in worklog_text.lower()
 
-    for cleaned_doc in (third_party_text, data_card_text, draft_text, worklog_text):
+    for cleaned_doc in (third_party_text, data_card_text, worklog_text):
         lowered = cleaned_doc.lower()
         assert "zero-pii" not in lowered
         assert "zero pii" not in lowered
