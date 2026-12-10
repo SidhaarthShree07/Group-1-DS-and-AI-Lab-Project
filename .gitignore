@@ -9,6 +9,7 @@ data/unseen/**
 !data/unseen/.gitkeep
 credit_cleaned_by_contextguard.csv
 credit_subset_rows.csv
+!data/credit/credit_subset_rows.csv
 run_credit_downstream.py
 Jashan_M5_Files_For_Sid/
 external_data/

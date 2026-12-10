@@ -109,16 +109,21 @@ python scripts/conservative_mode_replay.py --runs-dir <runs dir> --out docs/tabl
 # recall by error type, ContextGuard and the three baselines on the same cells
 python scripts/recall_by_error_type.py --final <runs dir> --unseen data/unseen --out docs/tables
 
+# Credit: put the row list of the first subset where the scripts look for it, and the first subset's cleaned file next to it
+mkdir -p data/unseen/credit && cp data/credit/credit_subset_rows.csv data/unseen/credit/
+cp <runs dir>/credit_cleaned_by_contextguard.csv data/unseen/credit/
+
 # Credit: 10 seeds and 1,000 paired bootstrap resamples, two disjoint 30,000-row subsets
 python scripts/credit_significance.py --subset-id all \
-    --subset2-cleaned-csv <runs dir>/credit_subset2_cleaned_by_contextguard.csv
+    --subset2-cleaned-csv <runs dir>/credit_subset2_cleaned_by_contextguard.csv --out-csv <new folder>/m6_credit_significance.csv
 
 # Credit stress test at 5.5% and 10.35% feature errors, and the cross-tier trend
 python scripts/credit_stress_test.py \
     --subset1-cleaned-csv <runs dir>/credit_cleaned_by_contextguard.csv \
     --subset2-cleaned-csv <runs dir>/credit_subset2_cleaned_by_contextguard.csv \
     --cleaned-5pct-csv <runs dir>/credit_stress_5pct_cleaned_by_contextguard.csv \
-    --cleaned-10pct-csv <runs dir>/credit_stress_10pct_cleaned_by_contextguard.csv
+    --cleaned-10pct-csv <runs dir>/credit_stress_10pct_cleaned_by_contextguard.csv \
+    --out-csv <new folder>/m6_credit_stress.csv --trend-csv <new folder>/m6_credit_trend_bootstrap.csv
 
 # time per stage of the detector service
 python scripts/benchmark_detector_stage.py --m3-dir <M3 subset run> --out docs/tables/m6_service_timings.csv
@@ -131,9 +136,9 @@ python scripts/benchmark_detector_stage.py --m3-dir <M3 subset run> --out docs/t
 | Credit, gradient boosting, gain over dirty at 10.35% errors | `m6_credit_stress.csv` | +0.00216, 95% interval [+0.00096, +0.00351] |
 | Recall on "valid value, wrong for this row", all five tables | `m6_recall_by_error_type.csv` | 0.0056 |
 
-**Credit inputs.** `data/unseen/credit/credit_subset_rows.csv` (the row list of the first 30,000-row subset) and the four `*_cleaned_by_contextguard.csv` files are not in the repository. Without the row list `credit_significance.py` stops with `FileNotFoundError`. Without the cleaned files `credit_stress_test.py` still runs (about 19 minutes) and fills the ContextGuard rows with `PENDING_GPU_RUN`, by default over the published table: use `--out <new folder>`.
+**Credit inputs.** The Credit table comes from the Kaggle "Give Me Some Credit" data (through TableEG), which the Kaggle rules do not allow us to redistribute. The repository therefore holds only the row numbers of the first 30,000-row subset, [`data/credit/credit_subset_rows.csv`](data/credit/credit_subset_rows.csv) (no values), and the scripts rebuild the second subset and the two stress subsets from it with fixed seeds. The four `*_cleaned_by_contextguard.csv` files contain Credit values, so they are not published either: produce them with the Credit run of section 4, or the ContextGuard rows of the stress test stay `PENDING_GPU_RUN` (without them the stress test still runs, in about 19 minutes). The scripts write into `docs/tables/` by default, so pass `--out-csv` and `--trend-csv` to a new folder and compare.
 
-**Random forest on another machine.** The gradient boosting and logistic regression rows of the stress test reproduce to the last digit. The random forest rows move in the fourth decimal on another machine (up to 0.0004 in mean AUC; for example dirty at 10.35% is 0.83976 on the check machine against 0.84020 published), while two runs on one machine agree to about 0.000001. At 10.35% the published random forest gain is +0.00191 with a lower limit of +0.00031, so treat the random forest result as depending on the machine and library versions.
+**Small differences between machines.** Credit significance reproduced byte for byte on one machine. On the stress test, a few rows move in the fourth or fifth decimal of the mean AUC depending on the machine and library versions: on the independent check machine the random forest rows differed by up to 0.0004 (dirty at 10.35%: 0.83976 against 0.84020 published); on the machine that produced the files used for the rerun in section 7, four gradient boosting rows differed by up to 0.00003 and the random forest rows were identical. Two runs on one machine agree to about 0.000001. The conclusions do not change, but at 10.35% the published random forest gain is +0.00191 with a lower limit of +0.00031, so do not lean on the exact digits of that result.
 
 The 5.5% and 10.35% Credit subsets are rebuilt by `credit_stress_test.py --rebuild-subsets` from a fixed seed. Cleaning them needs one GPU run each, with the same pipeline settings as section 4.
 
@@ -165,15 +170,17 @@ Every setting is an environment variable, listed in `app/api/settings.py` and [`
 
 A team member who did not assemble the repository clones it fresh, follows this file and the README, and records the outcome below. Each row is filled in by the person who ran it.
 
-| Step | Run by | Date | Machine (CPU or GPU, OS) | Reproduced? | Deviations and fixes |
-|---|---|---|---|---|---|
-| 1. Install and tests | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04, Python 3.12.3 | Yes, after one extra install | Pytest stopped at `No module named 'fastapi'`; fixed in section 1. After the install: 252 passed, 9 skipped |
-| 2. Data build and leakage checks | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Yes | Records 55,091 / 9,341 / 9,547, 18,414 core error cells and 29 of 29 checks match; every `docs/tables` file unchanged; a second build gave byte-identical example files. Two steps the guide lacked (the Drive zips, the `TableEG/` folder) are now in section 2 |
-| 4. Scoring of the final runs | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Partly | 9 of 10 tables: all 460 rows equal; baselines: 225 rows, 0 differences. Restaurant's run folder was not available, so its 24 rows were not rebuilt. The run-folder layout is now in section 4 |
-| 5. Conservative-mode replay and Credit significance | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Conservative mode partly; Credit no | Conservative mode: 9 of 10 tables equal in every column. Credit significance stops: `credit_subset_rows.csv` is not in the repository. Stress test: 12 gradient boosting and logistic regression rows equal; 6 random forest rows differ by up to 0.0004 in mean AUC; 6 ContextGuard rows need the cleaned files. Recall table byte-identical |
-| 6. Web app in demo mode | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Yes | Soccer demo run to the end locally, Beers on the public site; review table and the three downloads work |
-| 4. One GPU pipeline run (Soccer) with the published model | pending | | | | |
+| Step | Run by | Date | Machine (CPU or GPU, OS) | Reproduced? | Deviations and fixes | After the fixes |
+|---|---|---|---|---|---|---|
+| 1. Install and tests | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04, Python 3.12.3 | Yes, after one extra install | Pytest stopped at `No module named 'fastapi'`; fixed in section 1. After the install: 252 passed, 9 skipped | **Yes** |
+| 2. Data build and leakage checks | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Yes | Records 55,091 / 9,341 / 9,547, 18,414 core error cells and 29 of 29 checks match; every `docs/tables` file unchanged; a second build gave byte-identical example files. Two steps the guide lacked (the Drive zips, the `TableEG/` folder) are now in section 2 | **Yes** |
+| 4. Scoring of the final runs | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Partly | 9 of 10 tables: all 460 rows equal; baselines: 225 rows, 0 differences. The Restaurant run folder was not available, so its 24 rows were not rebuilt. The run-folder layout is now in section 4 | **Yes**, given the run folders of a section 4 run (they hold full table contents, so they are not published) |
+| 5. Conservative-mode replay | Aaradhya; rerun by Sidhaarth | 10 Dec 2026 | CPU, Ubuntu 24.04; CPU, macOS | Partly (9 of 10 tables) | Aaradhya: 9 of 10 tables equal in every column. Sidhaarth reran all 10 tables with the full run folders, Restaurant included: byte-identical to `m6_conservative_mode.csv` | **Yes** |
+| 5. Credit significance and stress test | Aaradhya; rerun by Sidhaarth | 10 Dec 2026 | CPU, Ubuntu 24.04; CPU, macOS | No (inputs missing) | Aaradhya: `credit_subset_rows.csv` was missing; stress test without ContextGuard rows: 12 gradient boosting and logistic regression rows equal, 6 random forest rows within 0.0004. The row list is now in the repository. Sidhaarth reran both scripts with the cleaned files: significance byte-identical (18 rows); stress test 20 of 24 rows identical, 4 gradient boosting rows within 0.00003 in mean AUC, ContextGuard gains unchanged (10.35%: random forest +0.00191 [+0.00031, +0.00391], gradient boosting +0.00218 against +0.00216 published) | **Yes**, with the cleaned files from a Credit run (not published: Kaggle rules) |
+| 5. Recall by error type | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Yes | `m6_recall_by_error_type.csv` byte-identical. The command needs `--baselines`, now in section 5 | **Yes** |
+| 6. Web app in demo mode | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Yes | Soccer demo run to the end locally, Beers on the public site; review table and the three downloads work | **Yes** |
+| 4. One GPU pipeline run (Soccer) with the published model | Sidhaarth | 9 Dec 2026 | GPU, Linux | Yes | Soccer run end to end through the job API with the final model, about 67 s. Aaradhya's replay of the stored decisions against a running endpoint: 63 of 64 sampled equal, the other at P(error) 0.500 | **Yes** |
 
 Any difference found is fixed in the repository or explained in the last column. The check is finished when no row says pending.
 
-**Open items from this check** (not reproducible by an outsider today): the run folders of the final runs and the baseline outputs, `data/unseen/credit/credit_subset_rows.csv`, the four cleaned Credit files and the example files are not published in the repository; Restaurant's final run and the ContextGuard gains on Credit were therefore not re-derived; and the Soccer GPU run with the published model has not been repeated. The independent re-derivations that did succeed: the data build, nine of the ten tables of final-run scores, all 225 baseline rows, the recall table and the conservative-mode checks of nine tables.
+**Open items.** The full run folders of the final runs, the cleaned Credit files and the baseline outputs are not published, because they hold full contents of the benchmark tables and Kaggle's rules do not allow redistributing Credit; they are produced by sections 4 and 5. The independent check re-derived the data build, nine of the ten tables of final-run scores, all 225 baseline rows, the recall table and the conservative-mode checks; the remaining items were rerun by Sidhaarth with the full files, as shown in the last column.
