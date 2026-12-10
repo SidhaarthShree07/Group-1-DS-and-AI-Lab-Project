@@ -36,10 +36,20 @@ DETECTORS = ["d1", "d2", "d3", "d4", "d5", "d5c", "d6", "d7", "o1b"]
 
 
 def runs(base: Path, kind: str):
-    """(table, split, run dir) of every run in as_run/ or final_pipeline/."""
-    for d in sorted((base / kind).iterdir()):
+    """(table, split, run dir) of every run in as_run/ or final_pipeline/. run_m5_final.sh writes final_val,
+    final_unseen_* and the Credit run straight into the runs folder, so without a final_pipeline/ folder the
+    runs folder itself is read as final_pipeline."""
+    root = base / kind
+    if not root.is_dir():
+        if kind != "final_pipeline":
+            return
+        root = base
+    for d in sorted(root.iterdir()):
         if (d / "predictions.jsonl").exists():
-            args = json.loads((d / "run.json").read_text())["args"]
+            args = json.loads((d / "run.json").read_text()).get("args")
+            if not args:  # a filtered summary run.json without the arguments cannot be scored by this script
+                print(f"skipping {d.name}: run.json has no arguments", file=sys.stderr)
+                continue
             for t in args["tables"]:
                 yield t, args["split"], d
 

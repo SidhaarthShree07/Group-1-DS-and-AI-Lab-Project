@@ -6,7 +6,7 @@ answers back. The browser never calls it. This page says how to start it; it hol
 
 ## Requirements
 
-- A GPU with about 17 GiB free (the process is capped at `CG_MEMORY_FRACTION` of the card, default 0.45).
+- A GPU with about 17 GiB free (the process is capped at `CG_MEMORY_FRACTION` of the card, default 0.45, which is about 22 GiB on a 48 GiB card). The model needs about 16.3 GiB, so on a 24 GB card set `CG_MEMORY_FRACTION=0.9` (0.45 is only about 10.8 GiB there; this has not been tested on a 24 GB card).
 - Python 3.12 with `torch 2.14.1`, `transformers 5.20.1`, `accelerate 1.15.0`, `fastapi`, `uvicorn` and the packages of
   `requirements.txt`. Gemma 4 needs this `transformers` version; older ones do not load it.
 - The model, public on Hugging Face (about 15 GB):

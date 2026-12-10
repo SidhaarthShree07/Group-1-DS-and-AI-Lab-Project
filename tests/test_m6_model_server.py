@@ -1,6 +1,8 @@
 """M6 model endpoint: the API contract, checked with a stand-in model (no GPU, no weights)."""
 import pytest
-from fastapi.testclient import TestClient
+
+pytest.importorskip("fastapi", reason="the model endpoint needs FastAPI (pip install fastapi httpx)")
+from fastapi.testclient import TestClient  # noqa: E402
 
 from src.service.model_server import ANSWER_FIELDS, create_app
 

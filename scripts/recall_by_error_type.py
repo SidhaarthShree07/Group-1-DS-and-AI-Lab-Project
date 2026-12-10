@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TA point 1 (M6): recall by error type and table, ContextGuard against the three baselines, on the same cells.
+"""Course-team point 1 (M6): recall by error type and table, ContextGuard against the three baselines, on the same cells.
 
 Author: Aaradhya (Group 1, DSAI Lab, IIT Madras BS Degree)
 
@@ -15,8 +15,14 @@ wrong row, same format with another number, ...).
 A table without a final run folder (Restaurant) is taken from m5_missed_errors_final.csv: there only the kind is known,
 and the type only when the table has a single one.
 
+The baseline outputs are read from --baselines, laid out as
+    <baselines>/m5_unseen_hc/<table>/hc_out.json        (HoloClean; m5_unseen_hc2/ is used first if present)
+    <baselines>/m5_unseen/<table>/dboost_test_out.json  (dBoost)
+    <baselines>/m5_unseen_raha/<table>/raha_out.json    (Raha + Baran)
+These are the folders the baseline runs of Milestone 5 write; they hold table contents and are not in the repository.
+
 Usage: python scripts/recall_by_error_type.py --final <final_pipeline folder> --unseen <data/unseen>
-       --baselines outputs/runs [--missed docs/tables/m5_missed_errors_final.csv] [--out docs/tables]
+       --baselines <baseline runs folder> [--missed docs/tables/m5_missed_errors_final.csv] [--out docs/tables]
 Output: m6_recall_by_error_type.csv
 """
 from __future__ import annotations
@@ -59,7 +65,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--final", required=True)
     ap.add_argument("--unseen", required=True)
-    ap.add_argument("--baselines", default="outputs/runs")
+    ap.add_argument("--baselines", required=True, help="folder with m5_unseen_hc, m5_unseen and m5_unseen_raha (see the module docstring)")
     ap.add_argument("--missed", default="docs/tables/m5_missed_errors_final.csv")
     ap.add_argument("--out", default="docs/tables")
     args = ap.parse_args()
