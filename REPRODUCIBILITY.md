@@ -22,12 +22,14 @@ Operating system: tested on Linux (GPU runs) and macOS (CPU steps and the app). 
 ```bash
 git clone https://github.com/SidhaarthShree07/Group-1-DS-and-AI-Lab-Project.git
 cd Group-1-DS-and-AI-Lab-Project
-python -m venv .venv && source .venv/bin/activate
+python3.12 -m venv .venv && source .venv/bin/activate     # on Ubuntu: sudo apt install python3.12-venv first
+python --version                                            # must say 3.12; if the venv failed, pip would install into the system Python
 pip install -r requirements.txt
+pip install -r app/api/requirements.txt                     # FastAPI and the table readers; the API tests stop without it
 python -m pytest -q
 ```
 
-The data tests skip until the data is built, and the LoRA tests skip without PyTorch. Every other test must pass.
+The data tests skip until the data is built, and the LoRA tests skip without PyTorch. Every other test must pass: on a CPU-only machine the result is 252 passed and 9 skipped.
 
 ---
 
@@ -37,7 +39,7 @@ The data tests skip until the data is built, and the LoRA tests skip without PyT
 bash scripts/build_all.sh
 ```
 
-This one command downloads every public source at a pinned version, with each file checked against its SHA-256. It then builds the tables, splits, synthetic errors and fine-tuning examples, and runs the leakage checks. There is one manual step. TableEG's annotation files exist only on Google Drive (link in the README): put the two `TableEG-<date>-00N.zip` files, unchanged, into `data/raw/tableeg/` before running the build.
+This one command downloads every public source at a pinned version, with each file checked against its SHA-256. It then builds the tables, splits, synthetic errors and fine-tuning examples, and runs the leakage checks. There is one manual step. TableEG's annotation files exist only on Google Drive (link in the README). The folder holds no zip files: press **Download all** in a browser, and Google makes the two `TableEG-<date>-00N.zip` files. Put them, unchanged, into `data/raw/tableeg/` before running the build. Allow about 25 minutes; the download script has no timeout, so an unreachable address can add several minutes.
 
 | Check | Expected |
 |---|---|
@@ -47,13 +49,15 @@ This one command downloads every public source at a pinned version, with each fi
 | `python src/data/check_leakage.py` | 29 of 29 checks pass |
 | Two builds in a row | byte-identical example files |
 
-The unseen tables (Soccer, German, Billionaire, Marketing, Restaurant) and Credit come from `scripts/prepare_unseen_data.py`. Their sources and licences are listed in [`THIRD_PARTY.md`](THIRD_PARTY.md) and [`docs/DATA_CARD.md`](docs/DATA_CARD.md).
+The build adds an `abstain` field (always false) to the example files, so `data/sample/m2_examples_sample.jsonl` and the SHA-256 values in the Milestone 2 handover notes differ from before. Without that field all three files give exactly the Milestone 2 hashes.
+
+The unseen tables (Soccer, German, Billionaire, Marketing, Restaurant) and Credit come from `scripts/prepare_unseen_data.py`. It reads a `TableEG/` folder at the top of the repository (`TableEG/source/...` and `TableEG/test_dataset/exp_1/...`), which is the unpacked TableEG release, so unpack it there first. Their sources and licences are listed in [`THIRD_PARTY.md`](THIRD_PARTY.md) and [`docs/DATA_CARD.md`](docs/DATA_CARD.md).
 
 ---
 
 ## 3. Model (Milestones 4 and 5), GPU
 
-Skip this section if you use the published final model.
+Skip this section if you use the published final model. Note that `scripts/run_m5_final.sh` (section 4) always starts with the blend command shown below, which needs the three fine-tuned checkpoints; with the published model, comment that line out and pass the published folder as the model.
 
 ```bash
 # the M4 adapter: one epoch, best checkpoint, early stopping with patience 3 (about 6 h)
@@ -73,26 +77,30 @@ Settings are in `configs/m4_f1_full.yaml`, and the seeds of the repeat runs are 
 bash scripts/run_m5_final.sh <weights dir> <runs dir>
 ```
 
-This runs the final pipeline on the five core validation splits, the five unseen tables and the Credit subset. Decoding is greedy (`do_sample=False`), so the same model on the same table gives the same answers. With 0.231 s per model call, the full set takes a few hours.
+This runs the final pipeline on the five core validation splits, the five unseen tables and the Credit subset. The script expects the Credit subset in `data/unseen_credit30k` (its fourth argument), which `prepare_unseen_data.py` does not create. The model needs about 16.3 GiB, but the pipeline reserves only half of the card by default, so on a 24 GB card add `--memory-fraction 0.9` to the options (not tested on a 24 GB card). Decoding is greedy (`do_sample=False`), so the same model on the same table gives the same answers. With 0.231 s per model call, the full set takes a few hours.
 
-Scoring needs no GPU:
+Scoring needs no GPU. `score_m5_final_runs.py` expects the runs under `<runs dir>/final_pipeline/` (and the earlier runs under `<runs dir>/as_run/`), but `run_m5_final.sh` writes `final_val`, `final_unseen_*` and the Credit run directly into `<runs dir>`: move them into `<runs dir>/final_pipeline/` first, or the scorer stops with `FileNotFoundError`. The scripts write into `docs/tables/` by default; pass `--out <new folder>` and compare, because a missing run folder would otherwise replace a published table with a shorter one.
 
 ```bash
 python scripts/score_m5_final_runs.py --runs <runs dir> --unseen data/unseen        # docs/tables/m5_final_rows.csv
-python scripts/rescore_m5_baselines.py --raw <baseline runs dir> --unseen data/unseen   # docs/tables/m5_baselines_unseen.csv
+python scripts/rescore_m5_baselines.py --raw <baseline runs dir> --unseen data/unseen   # compares with the published baseline tables
 ```
+
+`rescore_m5_baselines.py` does not write a table: it re-scores the baseline outputs, prints every difference from the published `m5_baselines_*.csv` files and exits with 1 if there is one (225 rows, no differences when reproduced).
 
 | Result | Table | Expected |
 |---|---|---|
-| Validation F1, five core tables | `m5_final_rows.csv` | 0.932 |
-| Unseen F1: Soccer / Billionaire / German / Marketing / Restaurant | `m5_final_rows.csv` | 0.807 / 0.766 / 0.780 / 0.177 / 0.006 |
+| Validation F1, five core tables | `m5_final_rows.csv` | 0.932 (all five tables pooled, flag rule `is_error`; the mean of the five tables is 0.914) |
+| Unseen F1: Soccer / Billionaire / German / Marketing / Restaurant | `m5_final_rows.csv` | 0.807 / 0.766 / 0.780 / 0.177 / 0.006 (flag rule "decision not keep") |
 | Mean unseen F1: ContextGuard / Raha + Baran / dBoost / HoloClean | `m5_baselines_unseen.csv` | 0.507 / 0.454 / 0.262 / 0.229 |
+
+The run folders of the final runs and the baseline outputs are not part of the repository, so this step can be repeated only by someone who has them or who reruns section 4.
 
 ---
 
 ## 5. Milestone 6 results, CPU
 
-These scripts read the run folders from section 4 and the cleaned Credit files the pipeline wrote there. They make no new model calls. Pass the paths explicitly. The defaults point to the folders the team used, which are not part of the repository.
+These scripts read the run folders from section 4 and the cleaned Credit files the pipeline wrote there. They make no new model calls. Pass the paths explicitly. The defaults point to the folders the team used, which are not part of the repository. The recall script also needs `--baselines <baseline runs dir>`, because its default folder does not exist in a clone.
 
 ```bash
 # conservative mode: thresholds from the core validation runs, one replay on the unseen runs
@@ -118,10 +126,14 @@ python scripts/benchmark_detector_stage.py --m3-dir <M3 subset run> --out docs/t
 
 | Result | Table | Expected |
 |---|---|---|
-| Checks stop automatic repair on Marketing and Restaurant only | `m6_conservative_mode.csv` | `pass` is False for those two, True for the other eight |
+| Checks stop automatic repair on Marketing and Restaurant only | `m6_conservative_mode.csv` | `all_checks_passed` is False for those two, True for the other eight (`pass_d2_fire_check` alone is also False for Movies, German and Billionaire: that check only warns) |
 | Credit, gradient boosting, gain over dirty at 2.6% errors | `m6_credit_significance.csv` | subset 1 +0.00200, subset 2 +0.00057 (interval includes 0) |
 | Credit, gradient boosting, gain over dirty at 10.35% errors | `m6_credit_stress.csv` | +0.00216, 95% interval [+0.00096, +0.00351] |
 | Recall on "valid value, wrong for this row", all five tables | `m6_recall_by_error_type.csv` | 0.0056 |
+
+**Credit inputs.** `data/unseen/credit/credit_subset_rows.csv` (the row list of the first 30,000-row subset) and the four `*_cleaned_by_contextguard.csv` files are not in the repository. Without the row list `credit_significance.py` stops with `FileNotFoundError`. Without the cleaned files `credit_stress_test.py` still runs (about 19 minutes) and fills the ContextGuard rows with `PENDING_GPU_RUN`, by default over the published table: use `--out <new folder>`.
+
+**Random forest on another machine.** The gradient boosting and logistic regression rows of the stress test reproduce to the last digit. The random forest rows move in the fourth decimal on another machine (up to 0.0004 in mean AUC; for example dirty at 10.35% is 0.83976 on the check machine against 0.84020 published), while two runs on one machine agree to about 0.000001. At 10.35% the published random forest gain is +0.00191 with a lower limit of +0.00031, so treat the random forest result as depending on the machine and library versions.
 
 The 5.5% and 10.35% Credit subsets are rebuilt by `credit_stress_test.py --rebuild-subsets` from a fixed seed. Cleaning them needs one GPU run each, with the same pipeline settings as section 4.
 
@@ -155,11 +167,13 @@ A team member who did not assemble the repository clones it fresh, follows this 
 
 | Step | Run by | Date | Machine (CPU or GPU, OS) | Reproduced? | Deviations and fixes |
 |---|---|---|---|---|---|
-| 1. Install and tests | pending | | | | |
-| 2. Data build and leakage checks | pending | | | | |
-| 4. Scoring of the final runs | pending | | | | |
-| 5. Conservative-mode replay and Credit significance | pending | | | | |
-| 6. Web app in demo mode | pending | | | | |
+| 1. Install and tests | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04, Python 3.12.3 | Yes, after one extra install | Pytest stopped at `No module named 'fastapi'`; fixed in section 1. After the install: 252 passed, 9 skipped |
+| 2. Data build and leakage checks | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Yes | Records 55,091 / 9,341 / 9,547, 18,414 core error cells and 29 of 29 checks match; every `docs/tables` file unchanged; a second build gave byte-identical example files. Two steps the guide lacked (the Drive zips, the `TableEG/` folder) are now in section 2 |
+| 4. Scoring of the final runs | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Partly | 9 of 10 tables: all 460 rows equal; baselines: 225 rows, 0 differences. Restaurant's run folder was not available, so its 24 rows were not rebuilt. The run-folder layout is now in section 4 |
+| 5. Conservative-mode replay and Credit significance | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Conservative mode partly; Credit no | Conservative mode: 9 of 10 tables equal in every column. Credit significance stops: `credit_subset_rows.csv` is not in the repository. Stress test: 12 gradient boosting and logistic regression rows equal; 6 random forest rows differ by up to 0.0004 in mean AUC; 6 ContextGuard rows need the cleaned files. Recall table byte-identical |
+| 6. Web app in demo mode | Aaradhya | 10 Dec 2026 | CPU, Ubuntu 24.04 | Yes | Soccer demo run to the end locally, Beers on the public site; review table and the three downloads work |
 | 4. One GPU pipeline run (Soccer) with the published model | pending | | | | |
 
 Any difference found is fixed in the repository or explained in the last column. The check is finished when no row says pending.
+
+**Open items from this check** (not reproducible by an outsider today): the run folders of the final runs and the baseline outputs, `data/unseen/credit/credit_subset_rows.csv`, the four cleaned Credit files and the example files are not published in the repository; Restaurant's final run and the ContextGuard gains on Credit were therefore not re-derived; and the Soccer GPU run with the published model has not been repeated. The independent re-derivations that did succeed: the data build, nine of the ten tables of final-run scores, all 225 baseline rows, the recall table and the conservative-mode checks of nine tables.
