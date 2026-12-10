@@ -77,7 +77,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return response
     if s.allowed_origins:
         app.add_middleware(CORSMiddleware, allow_origins=s.allowed_origins, allow_methods=["GET", "POST"],
-                           allow_headers=["Content-Type", "X-Access-Code"], expose_headers=["Content-Disposition"])
+                           allow_headers=["Content-Type", "X-Access-Code", "ngrok-skip-browser-warning"], expose_headers=["Content-Disposition"])
 
     def user(request: Request, x_access_code: Optional[str] = Header(None)) -> str:
         """The person behind the access code. With no codes configured the API is open and everyone is 'local'."""
@@ -85,8 +85,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             return "local"
         if not x_access_code:
             raise ApiError(401, "Enter your access code to use ContextGuard.")
-        # behind the Cloudflare tunnel every request comes from 127.0.0.1; Cloudflare sets the visitor's address
-        client = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "?")
+        # behind a tunnel (ngrok or Cloudflare) every request comes from 127.0.0.1. The tunnel appends the visitor's
+        # address to X-Forwarded-For, so the LAST entry is the one the tunnel wrote; anything a visitor puts in front
+        # of it, or in other headers, is ignored, so a visitor cannot pick a fresh address to dodge the lockout
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+        client = forwarded or (request.client.host if request.client else "?")
         try:
             name = gate.check(x_access_code, client)
         except TooManyAttempts:

@@ -56,9 +56,12 @@ def test_api_rate_limits_and_hides_docs(tmp_path):
     s = Settings(jobs_dir=tmp_path / "jobs", stages="standin", access={auth.hash_code(code): "me"})
     c = TestClient(create_app(s))
     assert c.get("/docs").status_code == 404 and c.get("/openapi.json").status_code == 404
-    h = {"cf-connecting-ip": "9.9.9.9"}
+    h = {"x-forwarded-for": "9.9.9.9"}
     codes = [c.get("/me", headers={**h, "X-Access-Code": f"guess{i}" + "g" * 40}).status_code for i in range(7)]
     assert codes[:auth.MAX_FAILS] == [401] * auth.MAX_FAILS and codes[-1] == 429
+    # a visitor cannot dodge the lockout by sending a made-up address in front of the tunnel's own entry
+    spoof = {"x-forwarded-for": "1.2.3.4, 9.9.9.9", "cf-connecting-ip": "5.6.7.8"}
+    assert c.get("/me", headers={**spoof, "X-Access-Code": "wrong-" + "z" * 40}).status_code == 429
     r = c.get("/me", headers={"X-Access-Code": code})
     assert r.status_code == 200 and r.json()["name"] == "me"
     assert r.headers["x-content-type-options"] == "nosniff" and r.headers["cache-control"] == "no-store"

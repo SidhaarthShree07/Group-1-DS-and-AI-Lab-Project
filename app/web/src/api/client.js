@@ -27,6 +27,7 @@ async function req(path, opts = {}) {
   const headers = { ...(opts.headers || {}) };
   const code = getCode();
   if (code) headers['X-Access-Code'] = code;
+  headers['ngrok-skip-browser-warning'] = '1'; /* ngrok's free plan otherwise answers browsers with a warning page; other hosts ignore it */
   try { r = await fetch(BASE + path, { ...opts, headers }); }
   catch (e) { throw new ApiError(0, 'Could not reach the cleaning service. Check your connection and try again.'); }
   if (!r.ok) {
